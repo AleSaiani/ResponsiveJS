@@ -73,9 +73,6 @@ importers:
 
   packages/cli:
     dependencies:
-      '@playwright/test':
-        specifier: '>=1.40.0'
-        version: 1.61.1
       '@responsivejs/contract':
         specifier: workspace:^
         version: link:../contract
@@ -88,6 +85,10 @@ importers:
       axe-core:
         specifier: '>=4.9.0'
         version: 4.12.1
+    devDependencies:
+      '@playwright/test':
+        specifier: ^1.61.1
+        version: 1.61.1
 
   packages/contract:
     dependencies:
