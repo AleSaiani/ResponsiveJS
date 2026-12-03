@@ -14,7 +14,9 @@ export type SourceSweepOptions = Omit<SweepOptions, 'url'> & { url?: string };
 export function resolveWidths(opts: Pick<SweepOptions, 'widths' | 'from' | 'to' | 'step'>): number[] {
     if (opts.widths) return [...opts.widths].sort((a, b) => a - b);
     if (opts.from !== undefined && opts.to !== undefined) {
-        const step = opts.step || 50;
+        const step = opts.step ?? 50;
+        // a step <= 0 (or NaN) would never reach `to`: an endless sweep
+        if (!(step > 0)) throw new Error(`r$: sweep step must be > 0, got ${step}`);
         const widths: number[] = [];
         for (let w = opts.from; w <= opts.to; w += step) widths.push(w);
         return widths;

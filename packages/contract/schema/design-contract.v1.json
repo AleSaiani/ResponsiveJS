@@ -32,7 +32,8 @@
           "type": "number"
         },
         "step": {
-          "type": "number"
+          "type": "number",
+          "exclusiveMinimum": 0
         },
         "height": {
           "type": "number"
@@ -59,7 +60,8 @@
           "type": "number"
         },
         "step": {
-          "type": "number"
+          "type": "number",
+          "exclusiveMinimum": 0
         },
         "height": {
           "type": "number"

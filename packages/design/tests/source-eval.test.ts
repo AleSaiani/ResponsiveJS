@@ -7,13 +7,14 @@ const WIRE = { width: 768, height: 900, timestamp: 1, elements: [], childRelatio
 /** Fake eval primitive: answers innerWidth queries and collector injections. */
 function makeEval(liveWidth = 1280, wire: unknown = WIRE) {
     const expressions: string[] = [];
+    const page = { width: liveWidth };
     const fn = vi.fn(async (expression: string) => {
         expressions.push(expression);
-        if (expression === 'window.innerWidth') return liveWidth;
+        if (expression === 'window.innerWidth') return page.width;
         if (expression.includes('querySelectorAll')) return wire;
         return undefined;
     });
-    return { fn, expressions };
+    return { fn, expressions, page };
 }
 
 describe('EvalSource', () => {
@@ -30,8 +31,8 @@ describe('EvalSource', () => {
     });
 
     it('setViewport delegates to the callback and measure passes the explicit width', async () => {
-        const { fn, expressions } = makeEval();
-        const setViewport = vi.fn(async () => {});
+        const { fn, expressions, page } = makeEval();
+        const setViewport = vi.fn(async (w: number) => void (page.width = w));
         const source = new EvalSource(fn, { setViewport, settleMs: 0 });
 
         await source.setViewport(768, 900);
@@ -41,6 +42,22 @@ describe('EvalSource', () => {
         const expr = expressions.find((e) => e.includes('querySelectorAll'));
         expect(expr).toContain('"width":768');
         expect(expr).toContain('"height":900');
+    });
+
+    it('a setter that did not take is caught: the snapshot never claims a width the page does not have', async () => {
+        const { fn } = makeEval(1280);
+        const ignored = vi.fn(async () => {}); // a headed window refusing to shrink, a dropped command
+        const source = new EvalSource(fn, { setViewport: ignored, settleMs: 0 });
+        await expect(source.setViewport(320, 900)).rejects.toThrow(/asked for 320px.*reports 1280px/);
+    });
+
+    it('a setter whose width cannot be read back is an error, not a guess', async () => {
+        const { fn, page } = makeEval(1280);
+        const source = new EvalSource(fn, {
+            setViewport: async () => void ((page as { width: unknown }).width = undefined),
+            settleMs: 0,
+        });
+        await expect(source.setViewport(320, 900)).rejects.toThrow(/cannot read the live viewport width/);
     });
 
     it('without a setter, setViewport accepts the live width (within tolerance)', async () => {

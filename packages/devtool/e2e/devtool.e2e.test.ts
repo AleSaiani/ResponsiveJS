@@ -12,7 +12,7 @@ import { verifyContract } from '@responsivejs/design';
 import { makeCdpClient, fullSweep, curveOf, cdpSweep, iframeSweep, type Messenger } from '../src/engine.js';
 import { toTrack } from '../src/props.js';
 import { curveToSvg } from '../src/curve-svg.js';
-import { buildRecordedContract } from '../src/recorder.js';
+import { buildRecordedContract, presentSelectors } from '../src/recorder.js';
 import { buildLandingFixture, type LandingFixture } from '../../runtime/e2e/fixture.js';
 
 let fixture: LandingFixture;
@@ -84,6 +84,8 @@ describe('the devtool engine over real CDP', () => {
             name: 'devtool-recorded',
             widths: store.widths,
             touchMin: 24,
+            // only what the sweep found: a touch rule on an absent element is contract.noTargets
+            present: presentSelectors(store),
             baselines: [{ selector: '.hero h1', prop: 'fontSize', curve: [...curve.entries()] }],
         });
         const verdict = verifyContract(contract, store);

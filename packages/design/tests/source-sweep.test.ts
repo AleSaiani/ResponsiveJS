@@ -18,6 +18,11 @@ describe('resolveWidths', () => {
     it('defaults to DEFAULT_WIDTHS', () => {
         expect(resolveWidths({})).toEqual([...DEFAULT_WIDTHS]);
     });
+
+    it('rejects a step that would never reach `to` instead of looping forever', () => {
+        expect(() => resolveWidths({ from: 300, to: 400, step: 0 })).toThrow(/step must be > 0/);
+        expect(() => resolveWidths({ from: 300, to: 400, step: -50 })).toThrow(/step must be > 0/);
+    });
 });
 
 describe('sweepSource', () => {

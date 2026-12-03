@@ -10,7 +10,8 @@ import { chromium, type Browser, type Page } from '@playwright/test';
 import { HarnessSource } from '../src/source/harness.js';
 import { sweepSource } from '../src/source/sweep.js';
 import { analyzeStore } from '../src/analyze/core.js';
-import { verifyContract, contractSweepPlan } from '../src/contract/verify.js';
+import { verifyContract } from '../src/contract/verify.js';
+import { contractSweepPlan } from '../src/contract/plan.js';
 import { StoreQuery } from '@responsivejs/core/snapshot';
 
 // A card that reflows: the row wraps under 300px, and the title is fluid on

@@ -4,7 +4,7 @@
  * schema/ is drift-tested against this builder.
  */
 
-import { CONSTRAINT_REGISTRY, type ParamSpec } from './registry.js';
+import { CONSTRAINT_REGISTRY, AESTHETIC_METRIC_NAMES, type ParamSpec } from './registry.js';
 
 const SCHEMA_ID =
     'https://raw.githubusercontent.com/AleSaiani/ResponsiveJS/main/packages/contract/schema/design-contract.v1.json';
@@ -77,11 +77,7 @@ export function buildJsonSchema(): Record<string, unknown> {
         };
     });
 
-    const metricNames = [
-        'balance', 'equilibrium', 'symmetry', 'proportion', 'rhythm', 'density', 'regularity',
-        'simplicity', 'unity', 'homogeneity', 'sequence', 'cohesion', 'economy', 'colorHarmony',
-        'typographyHarmony', 'birkhoff', 'overall',
-    ];
+    const metricNames = [...AESTHETIC_METRIC_NAMES];
 
     return {
         $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -99,7 +95,7 @@ export function buildJsonSchema(): Record<string, unknown> {
                     widths: { type: 'array', items: { type: 'number' } },
                     from: { type: 'number' },
                     to: { type: 'number' },
-                    step: { type: 'number' },
+                    step: { type: 'number', exclusiveMinimum: 0 },
                     height: { type: 'number' },
                 },
                 additionalProperties: false,
@@ -111,7 +107,7 @@ export function buildJsonSchema(): Record<string, unknown> {
                     widths: { type: 'array', items: { type: 'number' } },
                     from: { type: 'number' },
                     to: { type: 'number' },
-                    step: { type: 'number' },
+                    step: { type: 'number', exclusiveMinimum: 0 },
                     height: { type: 'number' },
                 },
                 required: ['harness'],

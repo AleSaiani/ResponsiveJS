@@ -85,6 +85,23 @@ describe('rjs main', () => {
         expect(close).toHaveBeenCalledOnce();
     });
 
+    it('analyze: a typed selector that matches nothing fails (a typo is not a pass)', async () => {
+        const { io, out } = makeIo();
+        const code = await main(['analyze', 'http://x', '-w', '1280', '-s', 'h1,.crad', '-f', 'json', '--no-a11y'], io);
+        expect(code).toBe(1);
+        const report = JSON.parse(out.join('\n'));
+        const v = report.violations.find((x: { rule: string }) => x.rule === 'analyze.noTargets');
+        expect(v.detail).toContain('.crad');
+        expect(report.passed).toBeGreaterThanOrEqual(0);
+    });
+
+    it('analyze: a page where no default selector matched is never a pass', async () => {
+        const { io } = makeIo();
+        const empty = new FakeSource((width) => makeSnapshot(width, new Map()));
+        (io.resolveDriver as ReturnType<typeof vi.fn>).mockResolvedValue({ kind: 'fake', source: empty, close: async () => {} });
+        expect(await main(['analyze', 'http://x', '-w', '1280', '--no-a11y'], io)).toBe(1);
+    });
+
     it('analyze --out writes the report to a file', async () => {
         const { io, written, out } = makeIo();
         await main(['analyze', 'http://x', '-w', '1280', '-s', 'h1', '-f', 'sarif', '-o', 'report.sarif', '--no-a11y'], io);
@@ -134,6 +151,7 @@ describe('rjs main', () => {
         // the page-wide rules first, then what the constructs declare
         const asserts = contract.rules.map((r: { assert: string }) => r.assert);
         expect(asserts[0]).toBe('noOverflow');
+        expect(asserts.filter((a: string) => a === 'noOverflow')).toHaveLength(1); // not duplicated from the manifest
         expect(asserts).toContain('monotonic');
         expect(asserts).toContain('continuous');
         expect(contract.baselines).toContainEqual({ selector: 'h1', prop: 'fontSize' });
@@ -170,6 +188,55 @@ describe('rjs main', () => {
         expect(curve[0][1]).toBe(320); // h1 width = min(viewport, 400)
         expect(curve[1][1]).toBe(400);
         expect(out.join('\n')).toContain('r$ ✓ recorded 1 baseline');
+    });
+
+    it('verify: a violated rule the author wrote fails, whatever its native severity', async () => {
+        // sameHeight emits warnings natively; an authored rule without severity gates
+        const c = JSON.stringify({ version: 1, viewport: { widths: [1280] }, rules: [{ assert: 'sameHeight', args: { a: 'h1', b: '.card' } }] });
+        const { io } = makeIo({ 'c.json': c });
+        expect(await main(['verify', 'c.json', 'http://x'], io)).toBe(1);
+    });
+
+    it('verify: severity warning passes, --strict fails it', async () => {
+        const c = JSON.stringify({
+            version: 1,
+            viewport: { widths: [1280] },
+            rules: [{ assert: 'sameHeight', args: { a: 'h1', b: '.card' }, severity: 'warning' }],
+        });
+        const lenient = makeIo({ 'c.json': c });
+        expect(await main(['verify', 'c.json', 'http://x'], lenient.io)).toBe(0);
+        const strict = makeIo({ 'c.json': c });
+        expect(await main(['verify', 'c.json', 'http://x', '--strict'], strict.io)).toBe(1);
+    });
+
+    it('verify: a selector that matches nothing fails with contract.noTargets', async () => {
+        const c = JSON.stringify({ version: 1, viewport: { widths: [320] }, rules: [{ assert: 'touchTarget', args: { selector: '.btn-primry' } }] });
+        const { io, out } = makeIo({ 'c.json': c });
+        expect(await main(['verify', 'c.json', 'http://x', '-f', 'json'], io)).toBe(1);
+        const report = JSON.parse(out.join('\n'));
+        expect(report.violations.map((v: { rule: string }) => v.rule)).toContain('contract.noTargets');
+    });
+
+    it('record keeps $aliases and refuses to write an empty baseline', async () => {
+        const c = JSON.stringify({
+            version: 1,
+            viewport: { widths: [320, 1280] },
+            selectors: { title: 'h1' },
+            rules: [{ assert: 'visible', args: { selector: '$title' } }],
+            baselines: [{ selector: '$title', prop: 'width' }],
+        });
+        const ok = makeIo({ 'c.json': c });
+        expect(await main(['record', 'c.json', 'http://x'], ok.io)).toBe(0);
+        const recorded = JSON.parse(ok.written['c.json']);
+        expect(recorded.rules[0].args.selector).toBe('$title');
+        expect(recorded.baselines[0].selector).toBe('$title');
+        expect(recorded.baselines[0].curve).toEqual([[320, 320], [1280, 400]]);
+
+        const withMissing = JSON.stringify({ ...JSON.parse(c), baselines: [{ selector: '.nope', prop: 'width' }] });
+        const bad = makeIo({ 'm.json': withMissing });
+        expect(await main(['record', 'm.json', 'http://x'], bad.io)).toBe(1);
+        expect(bad.written['m.json']).toBeUndefined();
+        expect(bad.err.join('\n')).toContain('.nope');
     });
 
     it('record without baselines[] fails with guidance', async () => {

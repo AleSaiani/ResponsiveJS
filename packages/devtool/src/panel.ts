@@ -15,7 +15,7 @@ import type { SnapshotStore, Violation } from '@responsivejs/core/types';
 import { curveOf, harnessSweep, type MeasureConfig } from './engine.js';
 import { evalInPage, measure, modeNote } from './devtools-io.js';
 import { curveCard, discreteCard, el, fmt } from './cards.js';
-import { buildRecordedContract, type RecordedBaseline } from './recorder.js';
+import { buildRecordedContract, presentSelectors, type RecordedBaseline } from './recorder.js';
 import { toTrack, parsePropList } from './props.js';
 import { SELECTED_ELEMENT_EXPRESSION } from './select-element.js';
 import { PICKER_INSTALL_EXPRESSION, PICKER_POLL_EXPRESSION, type PickState } from './picker.js';
@@ -323,6 +323,7 @@ function exportContract(): void {
         name: origin ? new URL(origin).hostname : 'recorded',
         widths: pageStore?.widths.length ? pageStore.widths : widths(),
         touchMin: $<HTMLInputElement>('rec-touch').checked ? Number($<HTMLInputElement>('rec-touch-min').value) || 24 : undefined,
+        ...(pageStore ? { present: presentSelectors(pageStore) } : {}),
         baselines,
     });
     $('contract-out').textContent = JSON.stringify(contract, null, 2);

@@ -60,13 +60,23 @@ export class EvalSource implements MeasurementSource {
     async setViewport(width: number, height: number): Promise<void> {
         if (this.setter) {
             await this.setter(width, height);
+            await delay(this.settleMs);
+            // Trust, then verify: a resize can silently not take (a headed
+            // window has a minimum width, a transport drops the command), and
+            // the snapshot would then label the live width as the requested one.
+            const live = await this.liveWidth();
+            if (Math.abs(live - width) > this.widthTolerance) {
+                throw new Error(
+                    `r$: asked for ${width}px, but the page reports ${live}px after setViewport — the resize did not take. ` +
+                        `Measuring now would label ${live}px as ${width}px.`,
+                );
+            }
             this.width = width;
             this.height = height;
-            await delay(this.settleMs);
             return;
         }
         // No setter: honesty check — measure only at the width the page really has.
-        const actual = await this.evaluate<number>('window.innerWidth');
+        const actual = await this.liveWidth();
         if (Math.abs(actual - width) > this.widthTolerance) {
             throw new Error(
                 `r$: EvalSource has no setViewport callback and the live viewport is ${actual}px, ` +
@@ -81,6 +91,16 @@ export class EvalSource implements MeasurementSource {
     /** The page's live viewport width — the natural sweep width for eval-only environments. */
     async currentWidth(): Promise<number> {
         return this.evaluate<number>('window.innerWidth');
+    }
+
+    /** innerWidth as a number; text transports may hand it back as a string. */
+    private async liveWidth(): Promise<number> {
+        const raw = await this.evaluate<unknown>('window.innerWidth');
+        const live = typeof raw === 'string' ? Number(raw) : raw;
+        if (typeof live !== 'number' || !Number.isFinite(live)) {
+            throw new Error(`r$: cannot read the live viewport width (window.innerWidth returned ${JSON.stringify(raw)})`);
+        }
+        return live;
     }
 
     async measure(selectors: string[]): Promise<ViewportSnapshot> {

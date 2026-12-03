@@ -4,7 +4,7 @@
  * "helpful errors" is a tested requirement, not a hope.
  */
 
-import { CONSTRAINT_REGISTRY, CONSTRAINT_NAMES, isConstraintName, type ParamSpec } from './registry.js';
+import { CONSTRAINT_REGISTRY, CONSTRAINT_NAMES, AESTHETIC_METRIC_NAMES, isConstraintName, type ParamSpec } from './registry.js';
 import type { DesignContract } from './types.js';
 
 export interface ContractIssue {
@@ -76,6 +76,64 @@ function checkRange(range: unknown, path: string, issues: ContractIssue[]): void
     if (r.max !== undefined && typeof r.max !== 'number') issues.push({ path: `${path}.max`, message: 'max must be a number' });
     if (typeof r.min === 'number' && typeof r.max === 'number' && r.min > r.max) {
         issues.push({ path, message: `min (${r.min}) > max (${r.max})` });
+    }
+}
+
+function unknownKeys(obj: Record<string, unknown>, known: readonly string[], path: string, issues: ContractIssue[]): void {
+    for (const key of Object.keys(obj)) {
+        if (!known.includes(key)) {
+            issues.push({ path: `${path}.${key}`, message: `unknown field '${key}'`, suggestion: didYouMean(key, known) });
+        }
+    }
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+const SWEEP_FIELDS = ['widths', 'from', 'to', 'step', 'height'];
+
+const isUnit = (n: unknown): boolean => typeof n === 'number' && n >= 0 && n <= 1;
+
+/** A selector field outside rule args (score scope, baseline selector): aliases must resolve. */
+function checkSelectorRef(value: unknown, path: string, aliases: Set<string>, issues: ContractIssue[]): void {
+    if (typeof value !== 'string' || value === '') {
+        issues.push({ path, message: 'expected a non-empty selector string' });
+    } else if (value.startsWith('$') && !aliases.has(value.slice(1))) {
+        issues.push({ path, message: `unresolved alias '${value}'` });
+    }
+}
+
+/** viewport / container: the sweep spec. A bad one loops forever or sweeps nothing. */
+function checkSweep(value: unknown, path: 'viewport' | 'container', issues: ContractIssue[]): void {
+    if (!isPlainObject(value)) {
+        issues.push({ path, message: `${path} must be an object` });
+        return;
+    }
+    unknownKeys(value, path === 'container' ? ['harness', ...SWEEP_FIELDS] : SWEEP_FIELDS, path, issues);
+    if (path === 'container' && (typeof value.harness !== 'string' || value.harness === '')) {
+        issues.push({ path: `${path}.harness`, message: 'harness is required: the selector of the wrapper to resize' });
+    }
+    if (value.widths !== undefined) {
+        const w = value.widths;
+        if (!Array.isArray(w) || w.length === 0 || w.some((n) => typeof n !== 'number' || !Number.isFinite(n) || n <= 0)) {
+            issues.push({ path: `${path}.widths`, message: 'widths must be a non-empty array of positive numbers' });
+        }
+    }
+    for (const key of ['from', 'to', 'height'] as const) {
+        const n = value[key];
+        if (n !== undefined && (typeof n !== 'number' || !Number.isFinite(n) || n <= 0)) {
+            issues.push({ path: `${path}.${key}`, message: `${key} must be a positive number` });
+        }
+    }
+    if (value.step !== undefined && (typeof value.step !== 'number' || !Number.isFinite(value.step) || value.step <= 0)) {
+        issues.push({ path: `${path}.step`, message: 'step must be a number > 0' });
+    }
+    if ((value.from === undefined) !== (value.to === undefined)) {
+        issues.push({ path, message: 'from and to go together' });
+    }
+    if (typeof value.from === 'number' && typeof value.to === 'number' && value.from > value.to) {
+        issues.push({ path, message: `from (${value.from}) > to (${value.to})` });
     }
 }
 
@@ -249,7 +307,37 @@ export function validateContract(
         });
     }
 
-    const aliases = new Set<string>(Object.keys((c.selectors as Record<string, string>) ?? {}));
+    if (c.viewport !== undefined) checkSweep(c.viewport, 'viewport', issues);
+    if (c.container !== undefined) checkSweep(c.container, 'container', issues);
+
+    if (c.selectors !== undefined) {
+        if (!isPlainObject(c.selectors)) {
+            issues.push({ path: 'selectors', message: 'selectors must be an object { alias: "css selector" }' });
+        } else {
+            for (const [alias, sel] of Object.entries(c.selectors)) {
+                if (typeof sel !== 'string' || sel === '') {
+                    issues.push({ path: `selectors.${alias}`, message: 'an alias must map to a non-empty selector string' });
+                }
+            }
+        }
+    }
+
+    if (c.designSystem !== undefined) {
+        if (!isPlainObject(c.designSystem)) {
+            issues.push({ path: 'designSystem', message: 'designSystem must be an object { profile, selectors? }' });
+        } else {
+            unknownKeys(c.designSystem, ['profile', 'selectors'], 'designSystem', issues);
+            const p = c.designSystem.profile;
+            if (typeof p !== 'string' && !isPlainObject(p)) {
+                issues.push({ path: 'designSystem.profile', message: 'profile is required: a bundled profile name or a config object' });
+            }
+            if (c.designSystem.selectors !== undefined && !isPlainObject(c.designSystem.selectors)) {
+                issues.push({ path: 'designSystem.selectors', message: 'selectors must be an object' });
+            }
+        }
+    }
+
+    const aliases = new Set<string>(isPlainObject(c.selectors) ? Object.keys(c.selectors) : []);
 
     if (!Array.isArray(c.rules)) {
         issues.push({ path: 'rules', message: 'rules must be an array' });
@@ -263,10 +351,33 @@ export function validateContract(
     }
     if (Array.isArray(c.score)) {
         c.score.forEach((req, i) => {
-            const r = req as Record<string, unknown>;
-            if (r.when !== undefined) checkRange(r.when, `score[${i}].when`, issues);
-            if (r.min !== undefined && typeof r.min !== 'number') {
-                issues.push({ path: `score[${i}].min`, message: 'min must be a number 0..1' });
+            const path = `score[${i}]`;
+            if (!isPlainObject(req)) {
+                issues.push({ path, message: 'a score requirement must be an object' });
+                return;
+            }
+            unknownKeys(req, ['scope', 'min', 'metrics', 'when'], path, issues);
+            if (req.when !== undefined) checkRange(req.when, `${path}.when`, issues);
+            if (req.scope !== undefined) checkSelectorRef(req.scope, `${path}.scope`, aliases, issues);
+            if (req.min !== undefined && !isUnit(req.min)) {
+                issues.push({ path: `${path}.min`, message: 'min must be a number 0..1' });
+            }
+            if (req.metrics !== undefined) {
+                if (!isPlainObject(req.metrics)) {
+                    issues.push({ path: `${path}.metrics`, message: 'metrics must be an object { metric: min }' });
+                } else {
+                    for (const [metric, min] of Object.entries(req.metrics)) {
+                        if (!(AESTHETIC_METRIC_NAMES as readonly string[]).includes(metric)) {
+                            issues.push({
+                                path: `${path}.metrics.${metric}`,
+                                message: `unknown metric '${metric}'`,
+                                suggestion: didYouMean(metric, AESTHETIC_METRIC_NAMES),
+                            });
+                        } else if (!isUnit(min)) {
+                            issues.push({ path: `${path}.metrics.${metric}`, message: 'a metric minimum must be a number 0..1' });
+                        }
+                    }
+                }
             }
         });
     }
@@ -276,8 +387,33 @@ export function validateContract(
     }
     if (Array.isArray(c.baselines)) {
         c.baselines.forEach((b, i) => {
-            const bl = b as Record<string, unknown>;
+            if (!isPlainObject(b)) {
+                issues.push({ path: `baselines[${i}]`, message: 'a baseline must be an object { selector, prop }' });
+                return;
+            }
+            const bl = b;
+            unknownKeys(bl, ['selector', 'prop', 'curve', 'tolerance'], `baselines[${i}]`, issues);
             if (typeof bl.selector !== 'string') issues.push({ path: `baselines[${i}].selector`, message: 'selector required' });
+            else checkSelectorRef(bl.selector, `baselines[${i}].selector`, aliases, issues);
+            if (bl.curve !== undefined) {
+                const ok =
+                    Array.isArray(bl.curve) &&
+                    bl.curve.every((p) => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === 'number' && Number.isFinite(n)));
+                if (!ok) issues.push({ path: `baselines[${i}].curve`, message: 'curve must be an array of [width, value] number pairs' });
+            }
+            if (bl.tolerance !== undefined) {
+                if (!isPlainObject(bl.tolerance)) {
+                    issues.push({ path: `baselines[${i}].tolerance`, message: 'tolerance must be an object { px?, percent? }' });
+                } else {
+                    unknownKeys(bl.tolerance, ['px', 'percent'], `baselines[${i}].tolerance`, issues);
+                    for (const key of ['px', 'percent'] as const) {
+                        const t = bl.tolerance[key];
+                        if (t !== undefined && (typeof t !== 'number' || !Number.isFinite(t) || t < 0)) {
+                            issues.push({ path: `baselines[${i}].tolerance.${key}`, message: `${key} must be a number >= 0` });
+                        }
+                    }
+                }
+            }
             if (!BASELINE_PROPS.has(bl.prop as string)) {
                 issues.push({
                     path: `baselines[${i}].prop`,

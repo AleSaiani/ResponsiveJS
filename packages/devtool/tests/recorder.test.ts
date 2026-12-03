@@ -3,6 +3,12 @@ import { buildRecordedContract } from '../src/recorder.js';
 import { parseContract } from '@responsivejs/contract';
 
 describe('buildRecordedContract', () => {
+    it('writes touch rules only for interactive selectors the sweep found', () => {
+        const contract = buildRecordedContract({ widths: [320], touchMin: 24, present: ['button', 'main'], baselines: [] });
+        const touched = contract.rules.filter((r) => r.assert === 'touchTarget').map((r) => r.args?.selector);
+        expect(touched).toEqual(['button']);
+    });
+
     it('produces a loader-valid contract with sorted widths and pinned curves', () => {
         const contract = buildRecordedContract({
             name: 'recorded',

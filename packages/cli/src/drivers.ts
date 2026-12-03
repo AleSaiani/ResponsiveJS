@@ -32,10 +32,23 @@ export async function resolveDriver(choice: DriverChoice, opts: { headed?: boole
         if (!driver) throw new Error("driver 'agent-browser' not found: npm i -g agent-browser && agent-browser install (or set AGENT_BROWSER_BIN)");
         return driver;
     }
-    const playwright = await tryPlaywright(opts);
-    if (playwright) return playwright;
+    // auto: an installed Playwright whose browser cannot launch (no chromium
+    // downloaded, a missing system library) must not hide a working agent-browser.
+    let launchError: unknown;
+    try {
+        const playwright = await tryPlaywright(opts);
+        if (playwright) return playwright;
+    } catch (e) {
+        launchError = e;
+    }
     const agentBrowser = tryAgentBrowser();
     if (agentBrowser) return agentBrowser;
+    if (launchError) {
+        throw new Error(
+            `Playwright is installed but could not launch chromium, and agent-browser was not found: ${(launchError as Error).message}\n` +
+                "(run 'npx playwright install chromium', or 'rjs doctor' to check your environment)",
+        );
+    }
     throw new Error(
         'no driver available. Install one of:\n' +
             '  npm i -D playwright && npx playwright install chromium\n' +
@@ -75,15 +88,26 @@ async function tryPlaywright(opts: { headed?: boolean }): Promise<ResolvedDriver
  * holds them open forever. Resolve on exit instead, with a short grace for
  * trailing stdout chunks.
  */
-function run(bin: string, args: string[]): Promise<string> {
+/** One agent-browser command never blocks the run forever (a hung daemon, a dialog). */
+export const AGENT_BROWSER_COMMAND_TIMEOUT_MS = 120_000;
+
+export function run(bin: string, args: string[], timeoutMs = AGENT_BROWSER_COMMAND_TIMEOUT_MS): Promise<string> {
     return new Promise((res, rej) => {
         const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
         let out = '';
         let err = '';
+        const timer = setTimeout(() => {
+            child.kill();
+            rej(new Error(`agent-browser did not answer within ${timeoutMs / 1000}s: ${args.join(' ').slice(0, 80)}`));
+        }, timeoutMs);
         child.stdout.on('data', (d: Buffer) => (out += d));
         child.stderr.on('data', (d: Buffer) => (err += d));
-        child.on('error', rej);
+        child.on('error', (e) => {
+            clearTimeout(timer);
+            rej(e);
+        });
         child.on('exit', (code) => {
+            clearTimeout(timer);
             setTimeout(() => {
                 if (code === 0) res(out.trim());
                 else rej(new Error(err.trim() || out.trim() || `agent-browser exited with code ${code}`));
@@ -133,13 +157,34 @@ function tryAgentBrowser(): ResolvedDriver | null {
         }
     };
 
+    // Ctrl-C mid-sweep must not leave the session's browser running: close it,
+    // then exit with the conventional signal code.
+    const onSignal = (signal: NodeJS.Signals): void => {
+        void ab('close').finally(() => process.exit(signal === 'SIGINT' ? 130 : 143));
+    };
+    process.once('SIGINT', onSignal);
+    process.once('SIGTERM', onSignal);
+    const releaseSignals = (): void => {
+        process.off('SIGINT', onSignal);
+        process.off('SIGTERM', onSignal);
+    };
+
     return {
         kind: 'agent-browser',
         source: new EvalSource(chunkedEval(abEval), {
             setViewport: async (w, h) => void (await ab('set', 'viewport', String(w), String(h))),
-            open: async (url) => void (await ab('open', url)),
+            open: async (url) => {
+                await ab('open', url);
+                // agent-browser does not report the HTTP status; the navigation
+                // timing entry does (0 when unknown: file://, older engines).
+                const status = Number(await abEval('performance.getEntriesByType("navigation")[0]?.responseStatus ?? 0'));
+                if (status >= 400) throw new Error(`r$: ${url} answered HTTP ${status} — refusing to measure an error page`);
+            },
             screenshot,
         }),
-        close: async () => void (await ab('close').catch(() => {})),
+        close: async () => {
+            releaseSignals();
+            await ab('close').catch(() => {});
+        },
     };
 }

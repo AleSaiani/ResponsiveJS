@@ -119,4 +119,32 @@ describe('UnifiedReport semantics', () => {
         expect(merged.pass).toBe(false);
         expect(merged.summary.byRule['theme:contrast']).toBe(1);
     });
+
+    it('mergeReports counts checks, not violations: one failed check with three violations', () => {
+        const base = analyzeStore(wellBehaved(), { score: false });
+        const merged = mergeReports(base, {
+            pass: false,
+            total: 1,
+            passed: 0,
+            failed: 1,
+            violations: [320, 768, 1280].map((width) => ({ rule: 'custom', width, detail: 'x', severity: 'error' as const })),
+        });
+        expect(merged.failed).toBe(base.failed + 1);
+        expect(merged.passed).toBe(base.passed);
+        expect(merged.passed + merged.failed).toBe(merged.total);
+    });
+
+    it('a store where no selector matched anything is never a pass', () => {
+        const empty = makeStore([320, 1280], ['.ghost'], () => []);
+        const report = analyzeStore(empty, { score: false });
+        expect(report.pass).toBe(false);
+        expect(report.violations.map((v) => v.rule)).toContain('analyze.noTargets');
+    });
+
+    it('one missing selector among found ones fails only when every selector is required', () => {
+        const store = makeStore([320], ['.ok', '.typo'], (w, sel) => (sel === '.ok' ? [makeEl('.ok', { rect: makeRect(0, 0, 100, 48) })] : []));
+        expect(analyzeStore(store, { score: false }).violations.some((v) => v.rule === 'analyze.noTargets')).toBe(false);
+        const strict = analyzeStore(store, { score: false, requireEverySelector: true });
+        expect(strict.violations.find((v) => v.rule === 'analyze.noTargets')?.element).toBe('.typo');
+    });
 });

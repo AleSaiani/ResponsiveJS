@@ -4,13 +4,11 @@
  */
 
 import {
-    contractSweepPlan,
     formatContractConsole,
     formatContractSARIF,
-    sweepSource,
+    sweepContract,
     verifyContract,
     parseContract,
-    HarnessSource,
     type ContractReport,
 } from '@responsivejs/design';
 import type { CliIo, SharedOptions } from '../main.js';
@@ -33,37 +31,12 @@ export async function loadContract(path: string, io: CliIo): Promise<object> {
 
 export async function runVerify(contractPath: string, url: string, opts: SharedOptions, io: CliIo): Promise<number> {
     const contract = await loadContract(contractPath, io);
-    const plan = contractSweepPlan(contract);
 
     const driver = await io.resolveDriver(opts.driver, { headed: opts.headed });
     let report: ContractReport;
     try {
-        const widths = opts.widths ?? plan.widths;
-        let store;
-        if (plan.harness) {
-            // Component contract: resize the harness, not the window.
-            if (!driver.source.open || !driver.source.evaluate) {
-                throw new Error(`driver '${driver.kind}' cannot open a page and evaluate — required for component contracts`);
-            }
-            await driver.source.open(url);
-            const evaluate = driver.source.evaluate.bind(driver.source);
-            const harness = new HarnessSource((expression) => evaluate(expression), {
-                harness: plan.harness,
-                height: opts.height ?? plan.height,
-            });
-            try {
-                store = await sweepSource(harness, { selectors: plan.selectors, widths });
-            } finally {
-                await harness.close().catch(() => {});
-            }
-        } else {
-            store = await sweepSource(driver.source, {
-                url,
-                selectors: plan.selectors,
-                widths,
-                height: opts.height ?? plan.height,
-            });
-        }
+        // Page or component contract alike: the contract decides what is resized.
+        const store = await sweepContract(driver.source, contract, { url, widths: opts.widths, height: opts.height });
         report = verifyContract(contract, store);
     } finally {
         await driver.close();
@@ -81,5 +54,6 @@ export async function runVerify(contractPath: string, url: string, opts: SharedO
     } else {
         io.stdout(text);
     }
-    return report.pass ? 0 : 1;
+    // --strict: warnings fail too (an explicit `severity: 'warning'` included)
+    return (opts.strict ? report.clean : report.pass) ? 0 : 1;
 }

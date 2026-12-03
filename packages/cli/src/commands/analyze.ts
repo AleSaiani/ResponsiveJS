@@ -16,6 +16,8 @@ export async function runAnalyze(url: string, opts: SharedOptions, io: CliIo): P
             source: driver.source,
             url,
             selectors: opts.selectors ?? DEFAULT_SELECTORS,
+            // selectors the user typed must each exist; the default set need not
+            requireEverySelector: opts.selectors !== undefined,
             widths: opts.widths,
             height: opts.height,
             scroll: opts.scroll,

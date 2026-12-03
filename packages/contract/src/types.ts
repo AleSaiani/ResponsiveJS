@@ -42,7 +42,9 @@ export interface ContractRule {
     args?: Record<string, unknown>;
     /** Width scope; default: every measured width. */
     when?: WidthRange;
-    /** Overrides the constraint's emitted severity. */
+    /** Overrides the constraint's emitted severity. Absent: every violation of
+     *  the rule is an error, except the grades a constraint assigns on purpose
+     *  (overflow inside a scroll container, focus state not measurable at rest). */
     severity?: Severity;
     /** Authored intent — surfaced to agents in reports. */
     description?: string;
@@ -148,7 +150,11 @@ export interface BaselineResult {
 
 export interface ContractReport {
     contract: { name?: string; version: 1 };
+    /** No error-severity violation. A rule the author wrote without a
+     *  severity reports its violations as errors. */
     pass: boolean;
+    /** No error- or warning-severity violation — what `--strict` gates on. */
+    clean: boolean;
     total: number;
     passed: number;
     failed: number;

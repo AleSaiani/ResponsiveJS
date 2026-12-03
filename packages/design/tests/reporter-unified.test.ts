@@ -84,6 +84,7 @@ describe('unified reporter', () => {
         const report: ContractReport = {
             contract: { name: 'home', version: 1 },
             pass: false,
+            clean: false,
             total: 3,
             passed: 2,
             failed: 1,

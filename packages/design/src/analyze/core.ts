@@ -46,6 +46,12 @@ export interface ConstraintsConfig {
 export interface AnalyzeStoreOptions {
     /** Default: store.selectors. */
     selectors?: string[];
+    /**
+     * Every selector must match at least one element at some width — for
+     * selectors a person typed (rjs analyze -s), where no match is a typo.
+     * Without it, only "no selector matched anything" fails.
+     */
+    requireEverySelector?: boolean;
     constraints?: ConstraintsConfig | ((assert: Asserter) => void);
     designSystem?: { config: DesignSystemConfig; selectors?: ValidationSelectors };
     /** Default: whole-page score. { subtree } scopes it; false disables. */
@@ -187,6 +193,37 @@ export function attachOwnership(violations: Violation[], manifest: SnapshotStore
     }
 }
 
+/** The selectors that matched no element at any measured width. */
+export function selectorsWithoutElements(store: SnapshotStore, selectors: string[]): string[] {
+    return selectors.filter((selector) => {
+        for (const snapshot of store.snapshots.values()) {
+            if ((snapshot.elements.get(selector)?.length ?? 0) > 0) return false;
+        }
+        return true;
+    });
+}
+
+/**
+ * A run that measured nothing validated nothing: a page that did not render,
+ * or selectors that do not exist. Never a pass.
+ */
+function noTargetsViolation(store: SnapshotStore, selectors: string[], requireEvery: boolean): Violation | undefined {
+    if (selectors.length === 0) return undefined;
+    const missing = selectorsWithoutElements(store, selectors);
+    if (missing.length === 0) return undefined;
+    const nothing = missing.length === selectors.length;
+    if (!nothing && !requireEvery) return undefined;
+    return {
+        rule: 'analyze.noTargets',
+        element: missing.join(', '),
+        width: 0,
+        detail: nothing
+            ? `no selector matched any element at any width (${missing.join(', ')}) — the page rendered nothing measurable, or the selectors are wrong`
+            : `no element matched ${missing.map((s) => `'${s}'`).join(', ')} at any width — a typo, or not on this page`,
+        severity: 'error',
+    };
+}
+
 /** Analyze an in-memory store: constraints + score → UnifiedReport (sync, pure). */
 export function analyzeStore(store: SnapshotStore, opts: AnalyzeStoreOptions = {}): UnifiedReport {
     const started = Date.now();
@@ -202,7 +239,17 @@ export function analyzeStore(store: SnapshotStore, opts: AnalyzeStoreOptions = {
         applyDefaultConstraints(assert, selectors, opts.constraints ?? {});
     }
 
-    const base = assert.report();
+    let base = assert.report();
+    const noTargets = noTargetsViolation(store, selectors, opts.requireEverySelector === true);
+    if (noTargets) {
+        base = {
+            ...base,
+            pass: false,
+            total: base.total + 1,
+            failed: base.failed + 1,
+            violations: [...base.violations, noTargets],
+        };
+    }
     attachOwnership(base.violations, store.manifest);
     let scores: ScoreResult | undefined;
     if (opts.score !== false) {
@@ -267,8 +314,10 @@ export function finalizeReport(base: Report, extras: FinalizeExtras): UnifiedRep
 export function mergeReports(base: UnifiedReport, ...extra: Report[]): UnifiedReport {
     const violations = [...base.violations, ...extra.flatMap((r) => r.violations)];
     const total = base.total + extra.reduce((n, r) => n + r.total, 0);
-    const failed = violations.length;
-    const merged: Report = { pass: failed === 0, total, passed: total - failed, failed, violations };
+    // failed counts CHECKS, as each report already does — one check can emit
+    // several violations, so the violation count would drive passed negative.
+    const failed = base.failed + extra.reduce((n, r) => n + r.failed, 0);
+    const merged: Report = { pass: failed === 0, total, passed: Math.max(0, total - failed), failed, violations };
     return finalizeReport(merged, {
         scores: base.scores,
         widths: base.widths,

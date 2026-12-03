@@ -5,7 +5,8 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { verifyContract, contractSweepPlan } from '../src/contract/verify.js';
+import { verifyContract } from '../src/contract/verify.js';
+import { contractSweepPlan } from '../src/contract/plan.js';
 import { Asserter } from '../src/constraints/index.js';
 import { analyzeStore, attachOwnership } from '../src/analyze/core.js';
 import type { Violation } from '@responsivejs/core/types';
