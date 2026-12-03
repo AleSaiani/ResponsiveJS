@@ -240,7 +240,8 @@ export function contractFromPage(store: SnapshotStore, opts: { name?: string } =
     if (fromManifest) {
         // the page-wide noOverflow is already there; keep the construct-derived rest
         for (const rule of fromManifest.contract.rules) {
-            if (rule.assert === 'noOverflow' && !rule.args) continue;
+            // the manifest writes args: {} — an empty args object is still the page-wide rule
+            if (rule.assert === 'noOverflow' && Object.keys(rule.args ?? {}).length === 0) continue;
             rules.push(rule);
         }
         for (const b of fromManifest.contract.baselines ?? []) {

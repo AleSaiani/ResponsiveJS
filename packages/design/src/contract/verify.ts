@@ -8,14 +8,12 @@
  */
 
 import type { Page } from '@playwright/test';
-import type { SnapshotStore } from '@responsivejs/core/types';
+import type { SnapshotStore, Violation } from '@responsivejs/core/types';
 import { StoreQuery } from '@responsivejs/core/snapshot';
-import { DEFAULT_WIDTHS } from '@responsivejs/core/types';
 import {
     parseContract,
     resolveAliases,
     inRange,
-    CONSTRAINT_REGISTRY,
     type DesignContract,
     type ContractRule,
     type ContractReport,
@@ -25,58 +23,39 @@ import {
     type BaselineResult,
     type AestheticMetricName,
     type ConstraintName,
+    type Severity,
 } from '@responsivejs/contract';
 import { Asserter } from '../constraints/index.js';
-import type { DesignSystemConfig, ValidationSelectors } from '../constraints/design-system.js';
 import { scoreFromStore, scoreSubtree } from '../score/index.js';
-import { designSystemRules } from './design-system-rules.js';
 import { compileRule } from './dispatch.js';
-import { attachOwnership } from '../analyze/core.js';
+import { attachOwnership, selectorsWithoutElements } from '../analyze/core.js';
 import { PlaywrightSource } from '../source/playwright.js';
-import { sweepSource } from '../source/sweep.js';
+import { normalizeContract, ruleSelectors } from './normalize.js';
+import { sweepContract } from './plan.js';
 
-import appleHig from '../design-systems/apple-hig.json' with { type: 'json' };
-import fluentUi2 from '../design-systems/fluent-ui-2.json' with { type: 'json' };
-import materialDesign3 from '../design-systems/material-design-3.json' with { type: 'json' };
+// ─── severity and targets of authored rules ─────────────────────────────
 
-const BUNDLED_PROFILES: Record<string, DesignSystemConfig> = {
-    'apple-hig': appleHig as unknown as DesignSystemConfig,
-    'fluent-ui-2': fluentUi2 as unknown as DesignSystemConfig,
-    'material-design-3': materialDesign3 as unknown as DesignSystemConfig,
+/**
+ * Grades a constraint assigns on purpose, kept even when the author wrote
+ * the rule without a severity. Every other violation of an authored rule is
+ * an error: the author wrote the rule to gate on it.
+ */
+const GRADED_SEVERITIES: Partial<Record<ConstraintName, ReadonlySet<Severity>>> = {
+    // overflow inside a scroll or clip container scrolls; it does not bleed the page
+    noOverflow: new Set<Severity>(['warning']),
+    // only the resting state is measurable; :focus-visible needs interaction
+    focusVisible: new Set<Severity>(['info']),
 };
 
-// ─── normalization ──────────────────────────────────────────────────────
-
-interface NormalizedContract {
-    parsed: DesignContract;
-    /** Contract rules + expanded DS rules, every rule with a stable id. */
-    rules: ContractRule[];
+function effectiveSeverity(rule: ContractRule, violation: Violation, authored: boolean): Severity {
+    if (rule.severity) return rule.severity;
+    const native = violation.severity ?? 'error';
+    if (!authored) return native;
+    return GRADED_SEVERITIES[rule.assert]?.has(native) ? native : 'error';
 }
 
-function normalize(input: DesignContract | object): NormalizedContract {
-    const parsed = resolveAliases(parseContract(input));
-
-    const rules: ContractRule[] = parsed.rules.map((r, i) => (r.id ? r : { ...r, id: `rule-${i + 1}-${r.assert}` }));
-
-    if (parsed.designSystem) {
-        const { profile, selectors } = parsed.designSystem;
-        let config: DesignSystemConfig;
-        if (typeof profile === 'string') {
-            const bundled = BUNDLED_PROFILES[profile];
-            if (!bundled) {
-                throw new Error(
-                    `r$: unknown design-system profile '${profile}'. Bundled: ${Object.keys(BUNDLED_PROFILES).join(', ')}.`,
-                );
-            }
-            config = bundled;
-        } else {
-            config = profile as DesignSystemConfig;
-        }
-        rules.push(...designSystemRules(config, selectors as ValidationSelectors | undefined));
-    }
-
-    return { parsed, rules };
-}
+/** Constraints satisfied by the absence of their target. */
+const ABSENCE_IS_PASS: ReadonlySet<ConstraintName> = new Set<ConstraintName>(['hidden']);
 
 // ─── range-scoped sub-stores ────────────────────────────────────────────
 
@@ -118,7 +97,7 @@ function isStore(target: SnapshotStore | Page): target is SnapshotStore {
 }
 
 function verifyStore(input: DesignContract | object, store: SnapshotStore): ContractReport {
-    const { parsed, rules } = normalize(input);
+    const { parsed, rules, authored } = normalizeContract(input);
     const cache = new Map<string, SnapshotStore>();
 
     const ruleResults: RuleResult[] = [];
@@ -132,6 +111,29 @@ function verifyStore(input: DesignContract | object, store: SnapshotStore): Cont
             continue;
         }
 
+        const isAuthored = authored.has(rule);
+        // A rule the author wrote about an element the sweep never found
+        // validated nothing — usually a typo in the selector. Never a pass.
+        if (isAuthored && !ABSENCE_IS_PASS.has(rule.assert)) {
+            const missing = selectorsWithoutElements(scoped, ruleSelectors(rule));
+            if (missing.length > 0) {
+                const violation: ContractViolation = {
+                    rule: 'contract.noTargets',
+                    element: missing.join(', '),
+                    width: 0,
+                    detail:
+                        `${rule.assert}: no element matched ${missing.map((s) => `'${s}'`).join(', ')} at any measured width` +
+                        `${rule.when ? ' in range' : ''} — the rule validated nothing (a typo in the selector, or the element is not on this page).`,
+                    severity: rule.severity ?? 'error',
+                    ruleId: rule.id!,
+                    ...(rule.description ? { ruleDescription: rule.description } : {}),
+                };
+                allViolations.push(violation);
+                ruleResults.push({ ruleId: rule.id!, assert: rule.assert, when: rule.when, pass: false, checks: 0, violations: [violation] });
+                continue;
+            }
+        }
+
         const asserter = new Asserter(scoped);
         compileRule(asserter, rule);
         const report = asserter.report();
@@ -139,7 +141,7 @@ function verifyStore(input: DesignContract | object, store: SnapshotStore): Cont
 
         const violations: ContractViolation[] = report.violations.map((v) => ({
             ...v,
-            ...(rule.severity ? { severity: rule.severity } : {}),
+            severity: effectiveSeverity(rule, v, isAuthored),
             ruleId: rule.id!,
             ...(rule.description ? { ruleDescription: rule.description } : {}),
         }));
@@ -256,6 +258,7 @@ function verifyStore(input: DesignContract | object, store: SnapshotStore): Cont
     return {
         contract: { name: parsed.name, version: parsed.version },
         pass: allViolations.every((v) => (v.severity ?? 'error') !== 'error'),
+        clean: allViolations.every((v) => v.severity === 'info'),
         total: totalChecks,
         passed: Math.max(0, totalChecks - failedChecks),
         failed: failedChecks,
@@ -272,108 +275,27 @@ function measureCurve(store: SnapshotStore, selector: string, prop: 'width' | 'h
 
 // ─── record ─────────────────────────────────────────────────────────────
 
-/** Fill baselines[].curve from measurements — the "record then assert" flow. */
+/**
+ * Fill baselines[].curve from measurements — the "record then assert" flow.
+ * Only the curves change: the rest is the author's contract as written
+ * ($aliases included). A baseline whose selector matched nothing gets an
+ * empty curve; the caller decides that is a failure (rjs record exits 1).
+ */
 export function recordBaseline(contract: DesignContract | object, store: SnapshotStore): DesignContract {
-    const parsed = resolveAliases(parseContract(contract));
+    const parsed = parseContract(contract);
+    const resolved = resolveAliases(parsed).baselines ?? [];
     return {
         ...parsed,
-        baselines: (parsed.baselines ?? []).map((spec) => ({
+        baselines: (parsed.baselines ?? []).map((spec, i) => ({
             ...spec,
-            curve: [...measureCurve(store, spec.selector, spec.prop)].sort((a, b) => a[0] - b[0]),
+            curve: [...measureCurve(store, resolved[i].selector, spec.prop)].sort((a, b) => a[0] - b[0]),
         })),
     };
 }
 
 // ─── page overload: derive the sweep from the contract itself ───────────
 
-/** Sweep targets for GLOBAL rules (noOverflow, breakpointSafe): rules with no
- *  selector args must still measure something — a landmark-ish default set. */
-export const GLOBAL_RULE_SELECTORS = [
-    'main', 'header', 'footer', 'nav', 'aside', 'section', 'article',
-    'h1', 'h2', 'h3', 'p', 'ul', 'table', 'form', 'img',
-    'a[href]', 'button', 'input', 'select', 'textarea',
-    // the usual suspects for a page that bleeds on a phone: a wide code block,
-    // an embed, a video. Leaving them out made noOverflow blind to the most
-    // common real-world overflow there is.
-    'pre', 'code', 'iframe', 'video',
-];
-
-function collectSelectors(rules: ContractRule[], parsed: DesignContract): string[] {
-    const selectors = new Set<string>();
-    let hasGlobalRule = false;
-    for (const rule of rules) {
-        const spec = CONSTRAINT_REGISTRY[rule.assert as ConstraintName];
-        let ruleHasSelector = false;
-        for (const [name, paramSpec] of Object.entries(spec.params)) {
-            const value = rule.args?.[name];
-            if (paramSpec.type === 'selector' && typeof value === 'string') {
-                selectors.add(value);
-                ruleHasSelector = true;
-            }
-            if (paramSpec.type === 'selectorArray' && Array.isArray(value)) {
-                for (const v of value) if (typeof v === 'string') selectors.add(v);
-                ruleHasSelector = true;
-            }
-        }
-        if (!ruleHasSelector) hasGlobalRule = true;
-    }
-    for (const req of parsed.score ?? []) if (req.scope) selectors.add(req.scope);
-    for (const spec of parsed.baselines ?? []) selectors.add(spec.selector);
-    // A contract of only global rules must not produce an empty sweep — that
-    // would "pass" while measuring nothing.
-    if (hasGlobalRule || (parsed.score ?? []).length > 0) {
-        for (const s of GLOBAL_RULE_SELECTORS) selectors.add(s);
-    }
-    return [...selectors];
-}
-
-function deriveWidths(parsed: DesignContract, rules: ContractRule[]): number[] {
-    // Component mode sweeps the harness width; the spec lives under `container`.
-    const vp = parsed.container ?? parsed.viewport;
-    let widths: number[];
-    if (vp?.widths) widths = [...vp.widths];
-    else if (vp?.from !== undefined && vp?.to !== undefined) {
-        widths = [];
-        for (let w = vp.from; w <= vp.to; w += vp.step || 50) widths.push(w);
-    } else widths = [...DEFAULT_WIDTHS];
-
-    // breakpointSafe needs bp±1 samples to be meaningful.
-    for (const rule of rules) {
-        if (rule.assert === 'breakpointSafe' && Array.isArray(rule.args?.breakpoints)) {
-            for (const bp of rule.args.breakpoints as number[]) widths.push(bp - 1, bp + 1);
-        }
-    }
-    return [...new Set(widths)].sort((a, b) => a - b);
-}
-
-/** The sweep a contract implies: selectors from rule args, widths from viewport (+bp±1). */
-export interface ContractSweepPlan {
-    selectors: string[];
-    widths: number[];
-    height?: number;
-    /** Component mode: resize THIS wrapper instead of the viewport, and
-     *  measure inside it (see HarnessSource). */
-    harness?: string;
-}
-
-/** Driver-neutral: feed the plan to any MeasurementSource, then verify the store. */
-export function contractSweepPlan(input: DesignContract | object): ContractSweepPlan {
-    const { parsed, rules } = normalize(input);
-    const height = parsed.container?.height ?? parsed.viewport?.height;
-    return {
-        selectors: collectSelectors(rules, parsed),
-        widths: deriveWidths(parsed, rules),
-        ...(height !== undefined ? { height } : {}),
-        ...(parsed.container ? { harness: parsed.container.harness } : {}),
-    };
-}
-
 async function sweepAndVerify(input: DesignContract | object, page: Page, opts: { height?: number }): Promise<ContractReport> {
-    const plan = contractSweepPlan(input);
-    const store = await sweepSource(new PlaywrightSource(page), {
-        url: '',
-        ...plan,
-        height: opts.height ?? plan.height,
-    });
+    const store = await sweepContract(new PlaywrightSource(page), input, { height: opts.height });
     return verifyStore(input, store);
 }

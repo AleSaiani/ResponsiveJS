@@ -25,7 +25,12 @@ export class PlaywrightSource implements MeasurementSource {
     }
 
     async open(url: string): Promise<void> {
-        await this.page.goto(url, { waitUntil: 'networkidle' });
+        const response = await this.page.goto(url, { waitUntil: 'networkidle' });
+        // An error page is still a page: measuring it would grade the 404,
+        // not the site. (No response: file://, about:, same-document nav.)
+        if (response && !response.ok()) {
+            throw new Error(`r$: ${url} answered HTTP ${response.status()} — refusing to measure an error page`);
+        }
     }
 
     async setViewport(width: number, height: number): Promise<void> {

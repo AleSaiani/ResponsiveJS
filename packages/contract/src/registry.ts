@@ -181,3 +181,10 @@ export const CONSTRAINT_NAMES = Object.keys(CONSTRAINT_REGISTRY) as ConstraintNa
 export function isConstraintName(name: string): name is ConstraintName {
     return name in CONSTRAINT_REGISTRY;
 }
+
+/** The score metrics a contract may require — shared by the loader and the JSON Schema. */
+export const AESTHETIC_METRIC_NAMES = [
+    'balance', 'equilibrium', 'symmetry', 'proportion', 'rhythm', 'density', 'regularity',
+    'simplicity', 'unity', 'homogeneity', 'sequence', 'cohesion', 'economy', 'colorHarmony',
+    'typographyHarmony', 'birkhoff', 'overall',
+] as const;

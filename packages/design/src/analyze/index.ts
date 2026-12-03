@@ -86,10 +86,13 @@ export async function analyze(opts: AnalyzeOptions): Promise<UnifiedReport> {
 
     const violations = [...baseline.violations, ...axeViolations];
     attachOwnership(violations, store.manifest);
+    // Each axe violation is one failed check, each axe pass one passed check;
+    // the constraint half keeps its own per-check counts.
     const total = baseline.total + axeViolations.length + axePasses;
+    const failed = baseline.failed + axeViolations.length;
 
     return finalizeReport(
-        { pass: violations.length === 0, total, passed: total - violations.length, failed: violations.length, violations },
+        { pass: violations.length === 0, total, passed: Math.max(0, total - failed), failed, violations },
         {
             scores: baseline.scores,
             widths: store.widths,

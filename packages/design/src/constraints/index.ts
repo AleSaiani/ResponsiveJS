@@ -234,6 +234,9 @@ export class Asserter {
             ? this.query.rectCurve(selector, prop)
             : this.query.curve(selector, prop);
 
+        // An empty curve measured nothing: no check performed (counting one
+        // would let a missing selector pass as "1 check, 0 failed").
+        if (curve.size === 0) return this;
         this.totalChecks++;
         const check = direction === 'up'
             ? curveMath.isMonotonicUp(curve)
@@ -258,6 +261,7 @@ export class Asserter {
             ? this.query.curve(selector, prop)
             : this.query.rectCurve(selector, prop);
 
+        if (curve.size === 0) return this; // nothing measured, nothing checked
         this.totalChecks++;
         if (!curveMath.isContinuous(curve, maxAllowed)) {
             const jump = curveMath.maxJump(curve);

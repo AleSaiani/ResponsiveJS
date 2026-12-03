@@ -198,7 +198,14 @@ export { renderAuditHTML, type PageAudit } from './report/html.js';
 export { Asserter } from './constraints/index.js';
 
 // ─── F5: design-contract execution ──────────────────────────────────────
-export { verifyContract, recordBaseline, contractSweepPlan, type ContractSweepPlan } from './contract/verify.js';
+export { verifyContract, recordBaseline } from './contract/verify.js';
+export {
+    contractSweepPlan,
+    sweepContract,
+    GLOBAL_RULE_SELECTORS,
+    type ContractSweepPlan,
+    type ContractSweepOptions,
+} from './contract/plan.js';
 export { contractFromManifest, contractFromPage, INIT_SELECTORS, type InitResult } from './contract/init.js';
 export { designSystemRules } from './contract/design-system-rules.js';
 export { compileRule } from './contract/dispatch.js';

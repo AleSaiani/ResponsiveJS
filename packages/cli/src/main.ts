@@ -62,7 +62,7 @@ Options:
       --scroll               Scroll-sweep below-the-fold content
       --no-a11y              Skip axe (analyze)
       --score                Also compute the aesthetic score (analyze; heuristic, off by default)
-      --strict               Fail on warnings too (analyze)
+      --strict               Fail on warnings too (analyze, verify, audit)
       --headed               Show the browser window (playwright)
       --vs <url>             Audit a second site side by side (audit)
       --crawl                Follow same-origin links (audit)
