@@ -36,7 +36,8 @@ development.
    ```
 
    Pick the packages and semver bump; write a short, user-facing description. Docs/CI-only changes
-   don't need one.
+   don't need one. The Changesets CLI supports Node ^22.11, ^24 or ≥ 26, so this step needs a newer
+   Node than the rest of the workspace.
 
 4. Open a pull request. Keep it focused — one concern per PR.
 
