@@ -60,6 +60,30 @@ type EasingName = 'linear' | 'ease' | 'ease-in' | 'ease-out' | 'ease-in-out';
 | `progress(width, domain)` | Clamped 0..1 position in the domain. |
 | `EASINGS` | The CSS-spec control points per easing name. |
 
+## `/fit` — measured points back to a construct
+
+The other direction of `sample`: given `[width, value]` points (a measured curve, a
+contract baseline, the frames of a design), which `fluid(min, max, { curve })` draws them?
+One function, so the root exports it flat: `import { fit } from '@responsivejs/core'`.
+
+```typescript
+type FitKind = 'linear' | 'exponential' | 'logarithmic' | 'ease' | 'ease-in' | 'ease-out' | 'ease-in-out';
+interface FitResult { kind: FitKind; min: number; max: number; domain: Domain; rmse: number }
+```
+
+| Export | Meaning |
+| --- | --- |
+| `fit(points, domain, { kinds?, tieTolerance=0.005 }?): FitResult` | Least squares per candidate kind over the domain; the lowest `rmse` wins, and a simpler kind wins when it is within `tieTolerance` × the values' range. Points outside the domain count at its clamped ends. Throws below 2 points, on `domain.min >= domain.max`, or when no two points differ in progress. |
+| `FIT_KINDS` | The candidates, simplest first — exactly the curves `fluid()` writes (base 4 for exponential/logarithmic). |
+
+```typescript
+import { fit } from '@responsivejs/core';
+
+const f = fit([[320, 18], [768, 25.41], [1440, 48]], { min: 320, max: 1440 });
+// → { kind: 'exponential', min: 18.00, max: 48.00, rmse: 0.0005 }
+//   ⇒ fluid(18, 48, { curve: 'exponential', from: 320, to: 1440 })
+```
+
 ## `/color` — parsing, WCAG, OKLab
 
 | Function | Meaning |
