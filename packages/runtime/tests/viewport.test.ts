@@ -1,7 +1,15 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { viewportWidth, mediaQuery, breakpointSignal, containerWidth, __resetViewportHub } from '../src/viewport.js';
+import {
+    viewportWidth,
+    mediaQuery,
+    breakpointSignal,
+    containerWidth,
+    releaseViewportHub,
+    __resetViewportHub,
+} from '../src/viewport.js';
 import { configure, bpWidth, domain, __resetConfig } from '../src/config.js';
+import { effect } from '../src/signals.js';
 import { defineBreakpoints } from '../src/breakpoints.js';
 import { installMatchMediaStub, installResizeObserverStub, tick } from './helpers.js';
 
@@ -130,6 +138,83 @@ describe('containerWidth', () => {
         const a = containerWidth(el);
         const b = containerWidth(el);
         expect(stub.observedCount()).toBe(1);
+        a.dispose();
+        expect(stub.observedCount()).toBe(1);
+        b.dispose();
+        expect(stub.observedCount()).toBe(0);
+        stub.uninstall();
+    });
+});
+
+describe('containerWidth — one box model', () => {
+    it('the initial width is the content box, like every ResizeObserver update after it', () => {
+        __resetViewportHub();
+        const el = document.createElement('div');
+        el.style.padding = '10px';
+        el.style.border = '2px solid';
+        document.body.appendChild(el);
+        // border box 124 = content 100 + padding 2×10 + border 2×2
+        el.getBoundingClientRect = () => ({ width: 124, height: 50 }) as DOMRect;
+        const { signal, dispose } = containerWidth(el);
+        expect(signal.get()).toBe(100);
+        dispose();
+        el.remove();
+    });
+});
+
+describe('A6 — releaseViewportHub() with live consumers', () => {
+    it('a live viewport consumer resumes when the hub re-arms, instead of freezing', async () => {
+        const sig = viewportWidth();
+        const seen: number[] = [];
+        const stop = effect(() => {
+            seen.push(sig.get()); // a live consumer, as every r$ handle is
+        });
+        const removed = vi.spyOn(window, 'removeEventListener');
+        releaseViewportHub();
+        expect(removed.mock.calls.filter(([type]) => type === 'resize')).toHaveLength(1); // released for real
+        viewportWidth(); // any new acquisition re-arms
+        (window as { innerWidth: number }).innerWidth = 611;
+        window.dispatchEvent(new Event('resize'));
+        await tick();
+        expect(seen.at(-1)).toBe(611);
+        stop();
+    });
+
+    it('an old mediaQuery disposer never detaches a consumer acquired after the release', async () => {
+        const stub = installMatchMediaStub(1024);
+        __resetViewportHub();
+        const q = '(min-width: 768px)';
+        const before = mediaQuery(q);
+        releaseViewportHub();
+        expect(stub.listenerCount(q)).toBe(0);
+        const after = mediaQuery(q);
+        expect(stub.listenerCount(q)).toBe(1);
+        before.dispose(); // used to drop the NEW entry from the registry
+        expect(stub.listenerCount(q)).toBe(1);
+        const third = mediaQuery(q); // must share, not register a duplicate listener
+        expect(stub.listenerCount(q)).toBe(1);
+        stub.setWidth(320);
+        await tick();
+        expect(after.signal.get()).toBe(false);
+        after.dispose();
+        third.dispose();
+        expect(stub.listenerCount(q)).toBe(0);
+        stub.uninstall();
+    });
+
+    it('re-arming observes every live container again; an old disposer only drops its own ref', async () => {
+        const stub = installResizeObserverStub();
+        __resetViewportHub();
+        const first = document.createElement('div');
+        const second = document.createElement('div');
+        const a = containerWidth(first);
+        releaseViewportHub();
+        expect(stub.observedCount()).toBe(0);
+        const b = containerWidth(second); // re-arms the shared observer
+        expect(stub.observedCount()).toBe(2); // `first` is live: observed again
+        stub.resize(first, 300);
+        await tick();
+        expect(a.signal.get()).toBe(300);
         a.dispose();
         expect(stub.observedCount()).toBe(1);
         b.dispose();

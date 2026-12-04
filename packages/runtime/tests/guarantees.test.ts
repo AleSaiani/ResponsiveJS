@@ -69,7 +69,9 @@ describe('units', () => {
     it('the static path honours it as well', () => {
         el('lede');
         const handle = r$('.lede', { fontSize: fluid(1, 2, { unit: 'rem' }) });
-        expect(sheets().join('')).toContain('clamp(1rem');
+        // the whole clamp: rem bounds AND a vw slope converted through the root
+        // font-size (16px at 320 → 32px at 1280), not a clamp frozen at 1rem
+        expect(sheets().join('')).toContain('clamp(1rem, calc(0.6667rem + 1.6667vw), 2rem)');
         handle.dispose();
     });
 });
@@ -135,10 +137,20 @@ describe('CSS-first reaches the cases it used to give up on', () => {
 
     it('transforms compile: CSS math functions nest', () => {
         el('badge');
-        const handle = r$('.badge', { transform: r$.combine([r$.translateX(fluid(0, 40)), r$.scale(fluid(1, 2))]) });
+        const handle = r$('.badge', { transform: r$.combine([r$.translateX(fluid(0, 40)), r$.translateY(fluid(0, 20))]) });
         const css = sheets().join('');
         expect(css).toContain('translateX(clamp(0px');
-        expect(css).toContain('scale(clamp(1');
+        expect(css).toContain('translateY(clamp(0px');
+        handle.dispose();
+    });
+
+    it('a unit-less or angle part never compiles to a clamp() the browser would drop', () => {
+        // scale(clamp(1, calc(0.9 + 0.06vw), 2)) adds a number to a length: invalid
+        // CSS, the whole declaration is discarded — that half stays JS-driven.
+        el('badge');
+        const handle = r$('.badge', { transform: r$.combine([r$.translateX(fluid(0, 40)), r$.scale(fluid(1, 2))]) });
+        expect(sheets().join('')).not.toContain('scale(clamp(');
+        expect(handle.css).toBe('');
         handle.dispose();
     });
 });

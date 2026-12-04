@@ -6,7 +6,7 @@
  * nest, so `translateX(clamp(…))` is a perfectly good declaration.
  */
 
-import { makeValue, isResponsiveValue, type ResponsiveValue, type StaticContext } from './value.js';
+import { makeValue, isResponsiveValue, resolvePart, type ResponsiveValue, type StaticContext } from './value.js';
 
 type NumberLike = ResponsiveValue | number;
 
@@ -34,8 +34,9 @@ function wrap(
         source: sourced[0]?.source,
         meta: { value: 'transform', fn, parts: values.map(describe) },
         resolve(width) {
+            // A part with its own unit keeps it (translateX(fluid(0, 2, 'rem')) is rem).
             const parts = values.map((v) => {
-                const resolved = isResponsiveValue(v) ? v.resolve(width) : v;
+                const resolved = resolvePart(v, width, defaultUnit);
                 return typeof resolved === 'number' ? `${round(resolved)}${defaultUnit}` : String(resolved);
             });
             return template(parts);

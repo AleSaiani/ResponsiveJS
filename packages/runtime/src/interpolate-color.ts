@@ -8,16 +8,27 @@
  * accepted and documented).
  */
 
-import { parseColor, mixOklab, formatRgb, type RGBA } from '@responsivejs/core/color';
+import { tryParseColor, mixOklab, formatRgb, type RGBA } from '@responsivejs/core/color';
 import { cubicBezier, EASINGS, progress, type EasingName, type Bezier } from '@responsivejs/core/interpolate';
 import { makeValue, domainOf, type ResponsiveValue, type FluidOpts } from './value.js';
 
 const COLOR_RE =
-    /^(#[0-9a-f]{3,8}|rgba?\(.*\)|hsla?\(.*\)|oklch\(.*\)|transparent)$/i;
+    /^(#[0-9a-f]{3,8}|rgba?\(.*\)|hsla?\(.*\)|okl(?:ch|ab)\(.*\)|transparent)$/i;
 
-/** Guard: parseColor falls back to black for arbitrary strings, so a regex decides. */
+/** Routing guard: is this endpoint MEANT as a color? (Whether it parses is checkedColor's job.) */
 export function looksLikeColor(s: string): boolean {
     return COLOR_RE.test(s.trim());
+}
+
+/** Parse an endpoint or throw — an unreadable color must never interpolate as black. */
+export function checkedColor(css: string): RGBA {
+    const parsed = tryParseColor(css);
+    if (!parsed) {
+        throw new Error(
+            `fluid(): cannot parse color '${css}'. Supported: hex (#rgb[a], #rrggbb[aa]), rgb()/rgba(), hsl()/hsla(), oklch(), oklab(), transparent.`,
+        );
+    }
+    return parsed;
 }
 
 function tMapOf(curve?: FluidOpts['curve']): (t: number) => number {
@@ -28,8 +39,9 @@ function tMapOf(curve?: FluidOpts['curve']): (t: number) => number {
 }
 
 export function colorFluid(from: string, to: string, opts?: FluidOpts): ResponsiveValue {
-    const a: RGBA = parseColor(from);
-    const b: RGBA = parseColor(to);
+    const a: RGBA = checkedColor(from);
+    const b: RGBA = checkedColor(to);
+    domainOf(opts); // an explicit from/to must be a real range
     const tMap = tMapOf(opts?.curve);
 
     return makeValue({
@@ -53,5 +65,5 @@ export function colorFluid(from: string, to: string, opts?: FluidOpts): Responsi
 
 /** Mix two CSS colors at t in OKLab (utility, used by string interpolation too). */
 export function mixColors(from: string, to: string, t: number): string {
-    return formatRgb(mixOklab(parseColor(from), parseColor(to), t));
+    return formatRgb(mixOklab(checkedColor(from), checkedColor(to), t));
 }

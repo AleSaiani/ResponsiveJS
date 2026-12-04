@@ -5,7 +5,14 @@
  */
 
 import { configState, domain } from './config.js';
-import { isResponsiveValue, type StyleMap, type StaticContext, type StaticEmission } from './value.js';
+import {
+    isResponsiveValue,
+    resolvePart,
+    type StyleMap,
+    type StyleValue,
+    type StaticContext,
+    type StaticEmission,
+} from './value.js';
 
 /** CSS properties whose numeric values carry no unit. */
 export const UNITLESS = new Set([
@@ -36,6 +43,17 @@ export function declarationValue(value: string | number, kebabProp: string, unit
     return `${Math.round(value * 10000) / 10000}${unit}`;
 }
 
+/**
+ * The JS half of the CSS-first contract: the declaration value a StyleValue
+ * has at `width`, formatted with exactly the unit emitCSS() gives its static
+ * half (the value's own unit, else the default, nothing for unit-less
+ * properties). Every inline write goes through here.
+ */
+export function resolveDeclaration(value: StyleValue, kebabProp: string, width: number): string {
+    const unit = UNITLESS.has(kebabProp) ? '' : configState.get().defaultUnit;
+    return declarationValue(resolvePart(value, width, unit), kebabProp, unit);
+}
+
 export interface EmitResult {
     css: string;
     dynamicRest: StyleMap;
@@ -49,8 +67,8 @@ export function emitCSS(selector: string, map: StyleMap): EmitResult {
     const cfg = configState.get();
     const d = domain();
     const base: string[] = [];
-    // key = `${min ?? ''}|${max ?? ''}` — grouped media blocks, sorted by min.
-    const media = new Map<string, { min?: number; max?: number; decls: string[] }>();
+    // key = `${query}|${min ?? ''}|${max ?? ''}` — grouped blocks, sorted by min.
+    const media = new Map<string, { query: '@media' | '@container'; min?: number; max?: number; decls: string[] }>();
     const dynamicRest: StyleMap = {};
 
     for (const [prop, value] of Object.entries(map)) {
@@ -86,10 +104,11 @@ export function emitCSS(selector: string, map: StyleMap): EmitResult {
             base.push(`${kebab}: ${emission.declaration};`);
         }
         for (const block of emission.mediaBlocks ?? []) {
-            const key = `${block.min ?? ''}|${block.max ?? ''}`;
+            const query = block.container ? '@container' : '@media';
+            const key = `${query}|${block.min ?? ''}|${block.max ?? ''}`;
             let entry = media.get(key);
             if (!entry) {
-                entry = { min: block.min, max: block.max, decls: [] };
+                entry = { query, min: block.min, max: block.max, decls: [] };
                 media.set(key, entry);
             }
             entry.decls.push(`${kebab}: ${block.declaration};`);
@@ -101,12 +120,12 @@ export function emitCSS(selector: string, map: StyleMap): EmitResult {
         parts.push(`${selector} {\n    ${base.join('\n    ')}\n}`);
     }
     const sortedMedia = [...media.values()].sort((a, b) => (a.min ?? 0) - (b.min ?? 0));
-    for (const { min, max, decls } of sortedMedia) {
+    for (const { query, min, max, decls } of sortedMedia) {
         const conditions = [
             min !== undefined ? `(min-width: ${min}px)` : null,
             max !== undefined ? `(max-width: ${max}px)` : null,
         ].filter(Boolean);
-        parts.push(`@media ${conditions.join(' and ')} {\n    ${selector} {\n        ${decls.join('\n        ')}\n    }\n}`);
+        parts.push(`${query} ${conditions.join(' and ')} {\n    ${selector} {\n        ${decls.join('\n        ')}\n    }\n}`);
     }
 
     return { css: parts.join('\n'), dynamicRest };
@@ -149,6 +168,11 @@ export function removeStyle(key: string): void {
  * Every stylesheet emitted so far, concatenated — what a server should inline
  * into `<head>` so the page is correct BEFORE any JavaScript runs. Call it
  * after rendering (constructs emit as they are created).
+ *
+ * The registry is module state, shared by everything rendered in this
+ * process: on a server handling several requests, dispose each request's
+ * handles after reading its sheet (or read each handle's own `css`), or
+ * one request's stylesheet carries the previous ones.
  */
 export function renderStatic(): string {
     return [...emitted.values()].filter((css) => css.length > 0).join('\n');

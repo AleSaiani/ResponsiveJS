@@ -17,6 +17,12 @@ export interface RuntimeConfig {
     ssrWidth: number;
     /** CSP nonce copied onto every injected <style> (strict Content-Security-Policy). */
     nonce: string;
+    /**
+     * The page's root font-size in px (default 16). A rem-valued fluid() compiles
+     * to clamp(…rem, calc(…rem + …vw), …rem): the vw slope converts rem to px
+     * through this number, so it must match the root font-size the page uses.
+     */
+    rootFontSize: number;
 }
 
 export interface ResolvedConfig {
@@ -27,6 +33,7 @@ export interface ResolvedConfig {
     debug: boolean;
     ssrWidth: number;
     nonce: string;
+    rootFontSize: number;
 }
 
 const DEFAULT_BREAKPOINTS = [320, 768, 1024, 1440, 1920];
@@ -54,7 +61,15 @@ function resolveConfig(partial: Partial<RuntimeConfig>, base?: ResolvedConfig): 
         debug: partial.debug ?? base?.debug ?? false,
         ssrWidth: partial.ssrWidth ?? base?.ssrWidth ?? 1024,
         nonce: partial.nonce ?? base?.nonce ?? '',
+        rootFontSize: checkRootFontSize(partial.rootFontSize ?? base?.rootFontSize ?? 16),
     };
+}
+
+function checkRootFontSize(px: number): number {
+    if (!Number.isFinite(px) || px <= 0) {
+        throw new Error(`configure(): rootFontSize must be a positive number of px, got ${px}`);
+    }
+    return px;
 }
 
 export const configState: State<ResolvedConfig> = state(resolveConfig({}));

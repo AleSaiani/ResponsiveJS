@@ -5,6 +5,28 @@ import { __resetConfig } from '../src/config.js';
 import { defineBreakpoints } from '../src/breakpoints.js';
 import { emitCSS } from '../src/static.js';
 
+describe('finding A8 — a container branch switches on the container width', () => {
+    const card = () => fluid(10, 20, { container: true, from: 200, to: 800 });
+
+    it('the static half switches with @container, the same width the branch measures', () => {
+        const { css } = emitCSS('.x', { fontSize: breakpoint.below(600, card(), 30) });
+        expect(css).toContain('@container (min-width: 600px)');
+        expect(css).not.toContain('@media');
+    });
+
+    it('branches that follow different widths are refused', () => {
+        expect(() => breakpoint.above(768, card(), fluid(16, 32))).toThrow(/mixes container-bound and viewport-bound/);
+        expect(() => whenInRange(400, 900, fluid(16, 32), card())).toThrow(/one width/);
+        // primitives follow no width: always fine
+        expect(() => breakpoint.above(768, card(), 12)).not.toThrow();
+    });
+
+    it('a nested branch keeps its own unit on the JS path', () => {
+        expect(breakpoint.below(768, fluid(1, 2, 'rem'), 3).resolve(320, 'px')).toBe('1rem');
+        expect(breakpoint.below(768, fluid(1, 2, 'rem'), 3).resolve(1000, 'px')).toBe(3);
+    });
+});
+
 describe('finding — breakpoint.below without fallback never leaks globally', () => {
     it('emits ONLY a max-width block, no unguarded declaration', () => {
         const { css, dynamicRest } = emitCSS('.x', { display: breakpoint.below(768, 'block') });

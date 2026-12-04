@@ -19,6 +19,19 @@ describe('looksLikeColor', () => {
     });
 });
 
+describe('color fluid — no silent black (A9)', () => {
+    it('modern endpoints interpolate instead of collapsing to black', () => {
+        const v = fluid('oklch(100% 0 0deg)', 'hsl(120deg 100% 50%)');
+        expect(v.resolve(320)).toBe('rgb(255 255 255)');
+        expect(v.resolve(1920)).toBe('rgb(0 255 0)');
+    });
+
+    it('an endpoint the parser cannot read throws at the call site', () => {
+        expect(() => fluid('#f00', 'rgb(nope)')).toThrow(/cannot parse color 'rgb\(nope\)'/);
+        expect(() => fluid('0 0 4px rgb(nope)', '0 0 8px #000')).toThrow(/cannot parse color/);
+    });
+});
+
 describe('color fluid', () => {
     it('routes color endpoints to the color track', () => {
         const v = fluid('#ff0000', '#0000ff');

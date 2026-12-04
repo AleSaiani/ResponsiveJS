@@ -63,20 +63,32 @@ function scheduleFlush(): void {
     queueMicrotask(flushEffects);
 }
 
-/** Run all pending effects now. Exposed for deterministic tests via batch(). */
+/**
+ * Run all pending effects now. Exposed for deterministic tests via batch().
+ * One effect throwing never starves the others: every pending effect runs,
+ * then the error (or an AggregateError of all of them) is rethrown.
+ */
 function flushEffects(): void {
     flushScheduled = false;
     // Effects scheduled while flushing run in the same pass (Set iteration
     // visits additions), with a generous cycle guard.
+    const errors: unknown[] = [];
     let iterations = 0;
     for (const effect of pendingEffects) {
         pendingEffects.delete(effect);
-        effect.run();
+        try {
+            effect.run();
+        } catch (error) {
+            errors.push(error);
+        }
         if (++iterations > 10_000) {
             pendingEffects.clear();
-            throw new Error('signals: effect cycle detected (10000 iterations)');
+            errors.push(new Error('signals: effect cycle detected (10000 iterations)'));
+            break;
         }
     }
+    if (errors.length === 1) throw errors[0];
+    if (errors.length > 1) throw new AggregateError(errors, `signals: ${errors.length} effects threw during one flush`);
 }
 
 // ─── state ──────────────────────────────────────────────────────────────
@@ -118,6 +130,8 @@ class ComputedNode<T> implements Computed<T>, SourceNode, ObserverNode {
     private value!: T;
     private stale = true;
     private initialized = false;
+    /** The last evaluation threw: rethrown on every read until an input changes. */
+    private error: { thrown: unknown } | null = null;
 
     constructor(
         private fn: () => T,
@@ -127,6 +141,7 @@ class ComputedNode<T> implements Computed<T>, SourceNode, ObserverNode {
     get(): T {
         this.refresh();
         track(this);
+        if (this.error) throw this.error.thrown;
         return this.value;
     }
 
@@ -158,11 +173,19 @@ class ComputedNode<T> implements Computed<T>, SourceNode, ObserverNode {
         let next: T;
         try {
             next = this.fn();
+        } catch (thrown) {
+            // Keep the inputs read before the throw tracked (a change re-runs
+            // fn) and bump the version so readers re-run and see the error.
+            this.error = { thrown };
+            this.version++;
+            return this.version;
         } finally {
             currentObserver = prev;
         }
 
-        if (!this.initialized || !this.equals(this.value, next)) {
+        const recovered = this.error !== null;
+        this.error = null;
+        if (!this.initialized || recovered || !this.equals(this.value, next)) {
             this.value = next;
             this.version++;
         }
@@ -244,10 +267,19 @@ export function computed<T>(fn: () => T, equals: Equals<T> = Object.is): Compute
     return new ComputedNode(fn, equals);
 }
 
-/** Runs fn now (tracking reads) and re-runs it when any read signal changes. */
+/**
+ * Runs fn now (tracking reads) and re-runs it when any read signal changes.
+ * If the FIRST run throws, the effect is disposed and the error propagates:
+ * the caller has no disposer yet, so a surviving effect would be an orphan.
+ */
 export function effect(fn: () => void | Disposer): Disposer {
     const node = new EffectNode(fn);
-    node.start();
+    try {
+        node.start();
+    } catch (error) {
+        node.dispose();
+        throw error;
+    }
     return () => node.dispose();
 }
 

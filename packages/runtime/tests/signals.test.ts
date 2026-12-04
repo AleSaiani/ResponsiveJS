@@ -3,6 +3,87 @@ import { state, computed, effect, subscribe, batch, untrack } from '../src/signa
 
 const tick = () => new Promise<void>((r) => queueMicrotask(r));
 
+describe('A11 — a throwing effect or computed never wedges the graph', () => {
+    it('a throwing effect does not stop the others in the same flush; the error still surfaces', () => {
+        const s = state(0);
+        const seen: number[] = [];
+        const stopA = effect(() => {
+            if (s.get() === 1) throw new Error('boom');
+        });
+        const stopB = effect(() => {
+            seen.push(s.get());
+        });
+        expect(() => batch(() => s.set(1))).toThrow('boom');
+        expect(seen).toEqual([0, 1]); // B ran despite A throwing first
+        batch(() => s.set(2)); // and the graph keeps flowing afterwards
+        expect(seen).toEqual([0, 1, 2]);
+        stopA();
+        stopB();
+    });
+
+    it('several throwing effects: every error is reported', () => {
+        const s = state(0);
+        const stops = [1, 2].map((n) =>
+            effect(() => {
+                if (s.get() > 0) throw new Error(`boom ${n}`);
+            }),
+        );
+        let caught: unknown;
+        try {
+            batch(() => s.set(1));
+        } catch (e) {
+            caught = e;
+        }
+        expect(caught).toBeInstanceOf(AggregateError);
+        expect((caught as AggregateError).errors.map((e: Error) => e.message)).toEqual(['boom 1', 'boom 2']);
+        stops.forEach((stop) => stop());
+    });
+
+    it('a throwing computed rethrows on every read until its inputs change — never undefined', () => {
+        const s = state(0);
+        const c = computed(() => {
+            if (s.get() === 1) throw new Error('bad input');
+            return s.get() * 10;
+        });
+        expect(c.get()).toBe(0);
+        s.set(1);
+        expect(() => c.get()).toThrow('bad input');
+        expect(() => c.get()).toThrow('bad input'); // used to return undefined here
+        s.set(2);
+        expect(c.get()).toBe(20); // recovers
+    });
+
+    it('an effect over a throwing computed re-runs once the computed recovers', () => {
+        const s = state(0);
+        const c = computed(() => {
+            if (s.get() === 1) throw new Error('bad input');
+            return s.get();
+        });
+        const seen: number[] = [];
+        const stop = effect(() => {
+            seen.push(c.get());
+        });
+        expect(() => batch(() => s.set(1))).toThrow('bad input');
+        batch(() => s.set(2));
+        expect(seen).toEqual([0, 2]);
+        stop();
+    });
+
+    it('an effect whose first run throws leaves nothing behind: no orphan re-runs', () => {
+        const s = state(0);
+        let runs = 0;
+        expect(() =>
+            effect(() => {
+                runs++;
+                s.get();
+                throw new Error('first run');
+            }),
+        ).toThrow('first run');
+        batch(() => s.set(1));
+        expect(runs).toBe(1); // used to re-run with no disposer to stop it
+    });
+});
+
 describe('state', () => {
     it('get returns the current value', () => {
         const s = state(1);

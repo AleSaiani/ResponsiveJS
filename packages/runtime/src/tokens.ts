@@ -12,9 +12,10 @@
 import { effect, type Disposer } from './signals.js';
 import { viewportWidth } from './viewport.js';
 import { configState } from './config.js';
-import { emitCSS, injectStyle, removeStyle, declarationValue } from './static.js';
+import { emitCSS, injectStyle, removeStyle, resolveDeclaration } from './static.js';
 import { isResponsiveValue, type StyleMap, type StyleValue } from './value.js';
 import { registerProvenance, describeMap } from './provenance.js';
+import { inlineOwner, writeInline, releaseInline } from './inline.js';
 
 export type TokenName = `--${string}`;
 export type TokensMap = Record<TokenName, StyleValue>;
@@ -48,9 +49,21 @@ export function tokens(map: TokensMap): TokensHandle {
     }
 
     const styleKey = `r$:tokens:#${++tokenCounter}`;
-    /** Inline :root values present before our first write — restored on dispose. */
-    const savedVars = new Map<string, string>();
+    /** This handle's identity in the shared inline registry (inline.ts). */
+    const owner = inlineOwner(styleKey);
+    /** The :root variables this handle has written inline. */
+    const written = new Set<TokenName>();
     const disposers: Disposer[] = [];
+
+    /** Hand back every variable the JS half no longer drives. */
+    const releaseAllExcept = (keep: readonly TokenName[]): void => {
+        if (typeof document === 'undefined') return;
+        for (const name of [...written]) {
+            if (keep.includes(name)) continue;
+            releaseInline(document.documentElement, name, owner);
+            written.delete(name);
+        }
+    };
 
     let css = '';
     let dynamicNames: TokenName[] = [];
@@ -67,18 +80,18 @@ export function tokens(map: TokensMap): TokensHandle {
         if (css.length > 0) injectStyle(css, styleKey);
         else removeStyle(styleKey);
         dynamicNames = Object.keys(emitted.dynamicRest) as TokenName[];
+        // a variable that turned static is served by the stylesheet now: an
+        // inline value on :root would beat it
+        releaseAllExcept(dynamicNames);
 
         if (dynamicNames.length > 0 && typeof document !== 'undefined') {
             const root = document.documentElement;
-            for (const name of dynamicNames) {
-                if (!savedVars.has(name)) savedVars.set(name, root.style.getPropertyValue(name));
-            }
             const vw = viewportWidth();
             dynamicDisposer = effect(() => {
                 const width = vw.get();
-                const unit = configState.get().defaultUnit;
                 for (const name of dynamicNames) {
-                    root.style.setProperty(name, resolveToken(emitted.dynamicRest[name], width, unit));
+                    written.add(name);
+                    writeInline(root, name, owner, resolveToken(emitted.dynamicRest[name], name, width), true);
                 }
             });
         }
@@ -123,12 +136,12 @@ export function tokens(map: TokensMap): TokensHandle {
             const currentWidth = typeof window !== 'undefined' ? window.innerWidth : cfg.ssrWidth;
 
             for (const [name, value] of Object.entries(map) as [TokenName, StyleValue][]) {
-                const resolved = resolveToken(value, currentWidth, cfg.defaultUnit);
+                const resolved = resolveToken(value, name, currentWidth);
                 const token: DTCGToken = { $type: dtcgType(resolved), $value: resolved };
                 if (dynamicNames.includes(name) || isResponsiveValue(value)) {
                     token.$extensions = {
                         'design.responsivejs': {
-                            curve: sampleWidths.map((w) => [w, resolveToken(value, w, cfg.defaultUnit)]),
+                            curve: sampleWidths.map((w) => [w, resolveToken(value, name, w)]),
                         },
                     };
                 }
@@ -140,23 +153,15 @@ export function tokens(map: TokensMap): TokensHandle {
             dynamicDisposer?.();
             for (const d of disposers) d();
             if (css.length > 0) removeStyle(styleKey);
-            if (typeof document !== 'undefined') {
-                const root = document.documentElement;
-                // every var we ever wrote (the split may have changed with the config)
-                for (const [name, saved] of savedVars) {
-                    if (saved) root.style.setProperty(name, saved);
-                    else root.style.removeProperty(name);
-                }
-            }
-            savedVars.clear();
+            releaseAllExcept([]);
         },
     };
 }
 
-function resolveToken(value: StyleValue, width: number, unit: string): string {
-    const resolved = isResponsiveValue(value) ? value.resolve(width) : typeof value === 'function' ? value(width) : value;
-    // Custom properties carry no intrinsic unit — numbers get the default unit.
-    return typeof resolved === 'number' ? declarationValue(resolved, '', unit) : String(resolved);
+/** A token's value at `width` — the same formatting as an element style
+ *  (the value's own unit, also behind wrappers; else the default unit). */
+function resolveToken(value: StyleValue, name: string, width: number): string {
+    return resolveDeclaration(value, name, width);
 }
 
 function dtcgType(resolved: string | number): DTCGToken['$type'] {

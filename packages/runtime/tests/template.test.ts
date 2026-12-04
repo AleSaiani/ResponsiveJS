@@ -48,7 +48,9 @@ describe('tagged template', () => {
 
         const handle = responsive`.lede { font-size: ${fluid(1, 2)}rem; }`;
         responsive.flush();
-        expect(document.head.querySelector('style[data-responsivejs]')?.textContent).toContain('clamp(1rem');
+        expect(document.head.querySelector('style[data-responsivejs]')?.textContent).toContain(
+            'clamp(1rem, calc(0.8rem + 1vw), 2rem)',
+        );
         handle.dispose();
     });
 

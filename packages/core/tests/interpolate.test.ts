@@ -198,6 +198,14 @@ describe('stepped', () => {
     it('throws on empty values', () => {
         expect(() => stepped([], [])).toThrow();
     });
+
+    it('unsorted breakpoints keep each value paired with ITS breakpoint', () => {
+        const g = stepped([3, 1, 2], [1280, 320, 768]);
+        expect(g(320)).toBe(1);
+        expect(g(768)).toBe(2);
+        expect(g(1280)).toBe(3);
+        expect(g(100)).toBe(1); // below the smallest breakpoint: its value
+    });
 });
 
 describe('piecewise', () => {

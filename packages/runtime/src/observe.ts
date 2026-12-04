@@ -11,6 +11,7 @@ import { configState } from './config.js';
 import { emitCSS, injectStyle, removeStyle } from './static.js';
 import { isResponsiveValue, type StyleMap, type StyleValue } from './value.js';
 import { registerProvenance, describeMap } from './provenance.js';
+import { effect } from './signals.js';
 
 export interface ObserveHandle {
     /** The elements currently matched. */
@@ -29,14 +30,23 @@ export function observe(selector: string, map: StyleMap): ObserveHandle {
     // The static half is selector-scoped: it already applies to elements that
     // do not exist yet — that is the whole point of emitting CSS.
     let dynamicRest: StyleMap = map;
-    if (configState.get().useMediaQueries) {
-        const { css, dynamicRest: rest } = emitCSS(selector, map);
+    const split = (): void => {
+        dynamicRest = map;
+        let css = '';
+        if (configState.get().useMediaQueries) {
+            const emitted = emitCSS(selector, map);
+            css = emitted.css;
+            dynamicRest = emitted.dynamicRest;
+        }
         if (css.length > 0) {
             injectStyle(css, styleKey);
             injected = true;
+        } else if (injected) {
+            removeStyle(styleKey);
+            injected = false;
         }
-        dynamicRest = rest;
-    }
+    };
+    split();
 
     const describeValue = (v: StyleValue): string =>
         isResponsiveValue(v) ? v.kind : typeof v === 'function' ? 'custom' : 'literal';
@@ -66,6 +76,21 @@ export function observe(selector: string, map: StyleMap): ObserveHandle {
 
     refresh();
 
+    // Both halves follow configure(), like r$() and tokens(): new breakpoints
+    // mean new clamps, and the JS half re-wires with the new dynamic rest.
+    let configSettled = false;
+    const configWatcher = effect(() => {
+        configState.get();
+        if (!configSettled) {
+            configSettled = true;
+            return;
+        }
+        split();
+        for (const handle of handles.values()) handle.dispose();
+        handles.clear();
+        refresh();
+    });
+
     // One observer per handle, coalesced: DOM churn arrives in bursts.
     let pending = false;
     let mo: MutationObserver | undefined;
@@ -89,6 +114,7 @@ export function observe(selector: string, map: StyleMap): ObserveHandle {
         dispose() {
             if (disposed) return;
             disposed = true;
+            configWatcher();
             mo?.disconnect();
             for (const handle of handles.values()) handle.dispose();
             handles.clear();
