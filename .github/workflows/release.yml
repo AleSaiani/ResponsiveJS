@@ -79,8 +79,15 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           PUBLISHED: ${{ steps.changesets.outputs.publishedPackages }}
+        # Without a token, dist-tag goes through OIDC — which npm allows only when the
+        # package's trusted publisher has "Allow npm dist-tag" enabled (off by default,
+        # independent of publish) and npm >= 11.21. An empty token in .npmrc must not
+        # shadow that, as in the identify step above.
         run: |
-          echo "//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}" > ~/.npmrc
+          if [ -n "$NODE_AUTH_TOKEN" ]; then
+            echo "//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}" > ~/.npmrc
+          fi
+          echo "npm version: $(npm --version)   (dist-tag over OIDC needs >= 11.21)"
           node -e '
             for (const { name, version } of JSON.parse(process.env.PUBLISHED)) {
                 console.log(`${name}@${version}`);
