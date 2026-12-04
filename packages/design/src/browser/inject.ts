@@ -48,12 +48,12 @@ export function collectPage(args: CollectArgs, root?: ParentNode): ViewportSnaps
     const width = args.width ?? view.innerWidth;
     const height = args.height ?? view.innerHeight;
 
-    // Effective (visible) background: what a user actually sees behind the
-    // text. Transparent elements inherit from ancestors, and SEMI-transparent
-    // ones are alpha-composited over what is behind them — an `rgba(…, .14)`
-    // chip read as if it were opaque produces a contrast ratio nobody
-    // experiences. Results are always opaque, so a cached ancestor value can
-    // serve as the base for its descendants.
+    // Any computed color → sRGB [r, g, b, a]. Engines report oklch(), lab(),
+    // color(srgb …) (what color-mix() and relative colors compute to) as
+    // written, and a reader that only knows rgb() turns them into
+    // "transparent" or opaque black — a contrast verdict about a color nobody
+    // sees. So the engine itself resolves them: paint one pixel, read it back.
+    // Without a 2D canvas (synthetic DOMs) only rgb()/rgba() are understood.
     const parseRgb = (css: string): [number, number, number, number] | null => {
         const m = /rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:[\s,/]+([\d.]+%?))?/.exec(css);
         if (!m) return null;
@@ -61,41 +61,101 @@ export function collectPage(args: CollectArgs, root?: ParentNode): ViewportSnaps
         const alpha = rawAlpha === undefined ? 1 : rawAlpha.endsWith('%') ? parseFloat(rawAlpha) / 100 : parseFloat(rawAlpha);
         return [parseFloat(m[1]), parseFloat(m[2]), parseFloat(m[3]), Number.isFinite(alpha) ? alpha : 1];
     };
-    const bgCache = new Map<Element, string>();
+    const probe = typeof doc.createElement === 'function' ? doc.createElement('canvas') : null;
+    const paint =
+        probe && typeof probe.getContext === 'function'
+            ? (probe.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D | null)
+            : null;
+    const colorCache = new Map<string, [number, number, number, number] | null>();
+    const toRgba = (css: string): [number, number, number, number] | null => {
+        const known = colorCache.get(css);
+        if (known !== undefined) return known;
+        let rgba = parseRgb(css);
+        if (paint && !/^rgba?\(/.test(css)) {
+            // an invalid color leaves fillStyle untouched: two different
+            // sentinels that both survive mean the engine rejected it
+            paint.fillStyle = '#010203';
+            paint.fillStyle = css;
+            const first = paint.fillStyle;
+            paint.fillStyle = '#040506';
+            paint.fillStyle = css;
+            if (first === paint.fillStyle) {
+                paint.clearRect(0, 0, 1, 1);
+                paint.fillRect(0, 0, 1, 1);
+                const [r, g, b, a] = paint.getImageData(0, 0, 1, 1).data;
+                rgba = [r, g, b, a / 255];
+            }
+        }
+        colorCache.set(css, rgba);
+        return rgba;
+    };
+    const rgbaText = (c: [number, number, number, number]): string =>
+        `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${Math.round(c[3] * 1000) / 1000})`;
+
+    // Effective (visible) background: what a user actually sees behind the
+    // text. Transparent elements inherit from ancestors, and SEMI-transparent
+    // ones are alpha-composited over what is behind them — an `rgba(…, .14)`
+    // chip read as if it were opaque produces a contrast ratio nobody
+    // experiences. Every node caches ITS OWN composite (always opaque), so a
+    // cached ancestor serves as the base for its descendants — and a
+    // translucent chip never leaks into its siblings.
+    const bgCache = new Map<Element, [number, number, number]>();
     const effectiveBackground = (start: Element): string => {
-        const layers: [number, number, number, number][] = [];
-        const chain: Element[] = [];
+        const chain: [Element, [number, number, number, number] | null][] = [];
         let node: Element | null = start;
         let base: [number, number, number] = [255, 255, 255]; // default canvas
         while (node) {
             const cached = bgCache.get(node);
             if (cached !== undefined) {
-                const parsedCache = parseRgb(cached);
-                if (parsedCache) base = [parsedCache[0], parsedCache[1], parsedCache[2]];
+                base = cached;
                 break;
             }
-            const parsed = parseRgb(styleOf(node).backgroundColor);
-            if (parsed) {
-                if (parsed[3] >= 0.999) {
-                    base = [parsed[0], parsed[1], parsed[2]];
-                    break;
-                }
-                if (parsed[3] > 0) layers.push(parsed);
+            const own = toRgba(styleOf(node).backgroundColor);
+            if (own && own[3] >= 0.999) {
+                base = [own[0], own[1], own[2]];
+                bgCache.set(node, base);
+                break;
             }
-            chain.push(node);
+            chain.push([node, own && own[3] > 0 ? own : null]);
             node = node.parentElement;
         }
-        // composite bottom-up: the outermost translucent layer paints first
+        // composite top-down: the outermost translucent layer paints first
         let [r, g, b] = base;
-        for (let i = layers.length - 1; i >= 0; i--) {
-            const [lr, lg, lb, la] = layers[i];
-            r = la * lr + (1 - la) * r;
-            g = la * lg + (1 - la) * g;
-            b = la * lb + (1 - la) * b;
+        for (let i = chain.length - 1; i >= 0; i--) {
+            const [n, layer] = chain[i];
+            if (layer) {
+                const [lr, lg, lb, la] = layer;
+                r = la * lr + (1 - la) * r;
+                g = la * lg + (1 - la) * g;
+                b = la * lb + (1 - la) * b;
+            }
+            bgCache.set(n, [r, g, b]);
         }
-        const resolved = `rgb(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)})`;
-        for (const n of chain) bgCache.set(n, resolved);
-        return resolved;
+        return `rgb(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)})`;
+    };
+
+    // How much of the text survives opacity between it and the background it
+    // is read against: the element's own opacity and every ancestor's, up to
+    // (not including) the node that paints the opaque background — opacity
+    // there fades text and background together.
+    const textFade = (start: Element): number => {
+        let fade = 1;
+        let node: Element | null = start;
+        while (node) {
+            const cs = styleOf(node);
+            const own = toRgba(cs.backgroundColor);
+            if (own && own[3] >= 0.999 && node !== start) break;
+            const o = parseFloat(cs.opacity);
+            if (Number.isFinite(o)) fade *= o;
+            if (own && own[3] >= 0.999) break;
+            node = node.parentElement;
+        }
+        return fade;
+    };
+    const effectiveColor = (el: Element, cs: CSSStyleDeclaration): string => {
+        const c = toRgba(cs.color);
+        if (!c) return cs.color;
+        return rgbaText([c[0], c[1], c[2], c[3] * textFade(el)]);
     };
 
     // A gradient or image behind the text makes the color-only ratio a guess:
@@ -112,7 +172,7 @@ export function collectPage(args: CollectArgs, root?: ParentNode): ViewportSnaps
             const cs = styleOf(node);
             const image = cs.backgroundImage;
             if (image && image !== 'none') { found = true; break; }
-            const color = parseRgb(cs.backgroundColor);
+            const color = toRgba(cs.backgroundColor);
             if (color && color[3] >= 0.999) break;
             node = node.parentElement;
         }
@@ -235,7 +295,7 @@ export function collectPage(args: CollectArgs, root?: ParentNode): ViewportSnaps
                     visibility: cs.visibility,
                     pointerEvents: cs.pointerEvents,
                     backgroundColor: effectiveBackground(el),
-                    color: cs.color,
+                    color: effectiveColor(el, cs),
                     boxSizing: cs.boxSizing,
                     textAlign: cs.textAlign,
                     whiteSpace: cs.whiteSpace,

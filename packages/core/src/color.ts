@@ -290,7 +290,17 @@ function clamp01(v: number): number {
     return Math.max(0, Math.min(1, v));
 }
 
-function blendAlpha(fg: RGBA, bg: RGBA): { fg: RGBA; bg: RGBA } {
+function blendAlpha(fg: RGBA, rawBg: RGBA): { fg: RGBA; bg: RGBA } {
+    // A translucent background is seen over the page's white canvas.
+    const bg: RGBA =
+        rawBg.a >= 1
+            ? rawBg
+            : {
+                  r: rawBg.r * rawBg.a + (1 - rawBg.a),
+                  g: rawBg.g * rawBg.a + (1 - rawBg.a),
+                  b: rawBg.b * rawBg.a + (1 - rawBg.a),
+                  a: 1,
+              };
     if (fg.a >= 1) return { fg, bg };
 
     // Blend fg over bg
