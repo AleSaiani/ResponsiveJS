@@ -3,6 +3,10 @@
 > The r$ oracle in your DevTools — the closed loop, visualized. Private package (an
 > extension is shipped as a build artifact, not an npm module).
 
+> **Experimental.** The devtool is outside the 1.0 stability promise. It is not on npm or in the
+> Chrome Web Store, and its UI and storage may change in any release. Its verdicts come from the
+> same `@responsivejs/design` code the CLI uses.
+
 ## What the panel does
 
 The **r$** panel has three tabs and a toolbar.
@@ -60,7 +64,21 @@ Unit (happy-dom, fake `chrome.*`): the debugger session owner (`debug-session`),
 for the `chrome.debugger` hop (the production `cdpSweep` path), and the **built** bundle —
 `dist/panel.html` loaded with a fake `chrome`, so a minification or wiring break fails CI.
 
-Not covered automatically: the extension inside real Chrome (Load unpacked) — verify the
-shell manually after changes to `background`, `devtools` or the manifest.
+Not covered automatically: the extension inside real Chrome (Load unpacked). Verify the shell by
+hand after changes to `background`, `devtools` or the manifest:
+
+1. `pnpm -F "@responsivejs/devtool..." build`. The `...` builds its dependencies first; the
+   bundle copies `design`'s built `browser-global.js`. Then, in `chrome://extensions`, **Load
+   unpacked** `packages/devtool/dist`. The extension loads with no error badge.
+2. Open any page, then DevTools: an **r$** panel is there.
+3. **Quick check**: a report with an E/W count, at the current width.
+4. **Sweep page**: Chrome shows the debugging banner while it runs. The sweep reports several
+   widths, and the banner goes away when it ends. Closing DevTools during a sweep also releases
+   it.
+5. **Element f(width)**: pick an element; curves are plotted. Pin one.
+6. **Contract → Build contract**: JSON that `rjs verify` accepts.
+7. **Overlay**: an `r$` badge appears on the page, and clicking it toggles its panel. Pressing
+   the **Overlay** button a second time adds no second badge.
+8. Reload the extension: no error in `chrome://extensions` → Errors.
 
 License: MPL-2.0

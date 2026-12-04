@@ -180,6 +180,16 @@ travel with the repo, and double as the machine-readable spec agents enforce.
 
 → [API: contract](api/contract.md) · [guide: CI](guides/ci.md)
 
+## Stability
+
+Semver covers the documented API of the eight npm packages, including the `rjs` commands, flags
+and exit codes. It also covers the contract format (`"version": 1`) and the report and store JSON
+(`"formatVersion": 1`). Outside semver: the aesthetic score's values, `calibrate()` and the
+devtool extension. A contract's `score` section keeps its format, but the numbers can move. A
+patch may make the oracle more accurate, and that can fail a page that passed
+before: pin the exact version in CI if the verdict must never move. Coming from an alpha?
+→ [Migrating to 1.0](guides/migrating-to-1.0.md)
+
 ## Development setup (this repo)
 
 ```bash

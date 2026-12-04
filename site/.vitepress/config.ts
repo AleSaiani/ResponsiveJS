@@ -177,6 +177,7 @@ export default defineConfig({
                         { text: 'Testing', link: '/docs/guides/testing' },
                         { text: 'CI', link: '/docs/guides/ci' },
                         { text: 'For AI agents', link: '/docs/guides/agents' },
+                        { text: 'Migrating to 1.0', link: '/docs/guides/migrating-to-1.0' },
                     ],
                 },
                 {

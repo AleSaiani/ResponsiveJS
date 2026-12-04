@@ -33,6 +33,15 @@ this"), you describe the function, and r$ decides the cheapest correct way to ru
 That decision is the **CSS-first contract**, and it's automatic. You write intent; the split
 is r$'s job.
 
+One consequence to know about, when the target is a selector: the two halves sit at different
+places in the cascade. The static half is a rule with *your* selector, in a `<style>` appended to
+`<head>`. It loses to your own CSS when your selector is more specific, when your rule has the
+same specificity and comes later, or when it uses `!important`. The JS half writes an inline
+style, which only `!important` overrides. So if the same element also gets that property from
+your stylesheet, changing a value's curve (linear ↔ eased) can change which declaration wins.
+Don't style the same property in both places. An element target, which is what the framework
+adapters use, is always written inline, so the curve doesn't matter there.
+
 ## Your first fluid value
 
 ```typescript
