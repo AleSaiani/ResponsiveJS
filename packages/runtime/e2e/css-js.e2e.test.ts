@@ -5,13 +5,15 @@
  * and a rem-valued fluid must actually move (A1: it used to stay at 1rem).
  *
  * The unit test (tests/css-js-invariant.test.ts) checks the numbers with an
- * evaluator; this one lets Chromium do the cascade, calc() and @container.
+ * evaluator; this one lets a real engine do the cascade, calc() and @container
+ * (Chromium by default, Firefox and WebKit in CI — see engine.ts).
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
-import { chromium, type Browser, type Page } from '@playwright/test';
+import type { Browser, Page } from '@playwright/test';
+import { engine, engineName } from './engine.js';
 
 const BUNDLE = join(import.meta.dirname, '..', 'dist', 'global.js');
 
@@ -65,7 +67,7 @@ let page: Page;
 
 beforeAll(async () => {
     if (!existsSync(BUNDLE)) throw new Error(`css-js e2e: bundle missing at ${BUNDLE} — run pnpm build first`);
-    browser = await chromium.launch();
+    browser = await engine().launch();
     page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
     await page.setContent(PAGE);
     await page.addScriptTag({ path: BUNDLE });
@@ -101,7 +103,7 @@ async function computedAt(width: number): Promise<Record<string, { css: string; 
 
 const WIDTHS = [320, 500, 767, 768, 1000, 1440, 1920];
 
-describe('CSS↔JS invariant in Chromium', () => {
+describe(`CSS↔JS invariant in ${engineName}`, () => {
     it('a selector and an element compute the same value at every width', async () => {
         const failures: string[] = [];
         for (const w of WIDTHS) {

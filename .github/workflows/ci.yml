@@ -60,6 +60,29 @@ jobs:
       - run: pnpm --filter @responsivejs/design exec playwright install --with-deps chromium
       - run: pnpm test:e2e
 
+  # The runtime suites where engines differ (clamp/calc/@container in the
+  # cascade, ResizeObserver delivery) again in Firefox and WebKit.
+  e2e-engines:
+    name: e2e runtime (${{ matrix.browser }})
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm --filter @responsivejs/design exec playwright install --with-deps ${{ matrix.browser }}
+      - run: pnpm vitest run --config vitest.e2e.config.ts packages/runtime/e2e/css-js.e2e.test.ts packages/runtime/e2e/container.e2e.test.ts
+        env:
+          RJS_E2E_BROWSER: ${{ matrix.browser }}
+
   site:
     name: site (built with r$, verified by r$)
     runs-on: ubuntu-latest
