@@ -36,35 +36,45 @@ type ElementSource = Ref<Element | null | undefined> | (() => Element | null | u
 const resolve = (source: ElementSource): Element | null =>
     (typeof source === 'function' ? source() : source.value) ?? null;
 
-/** Apply a style map to an element ref for the lifetime of the component. */
-export function useResponsive(source: ElementSource, map: StyleMap | Ref<StyleMap>): void {
-    let handle: ResponsiveHandle | null = null;
-    const read = (): StyleMap => ('value' in (map as Ref<StyleMap>) ? (map as Ref<StyleMap>).value : (map as StyleMap));
-
-    onMounted(() => {
-        const el = resolve(source);
-        if (el) handle = r$(el as HTMLElement, read());
-    });
-    if ('value' in (map as Ref<StyleMap>)) {
-        watch(map as Ref<StyleMap>, (next) => handle?.update(next));
-    }
-    onUnmounted(() => {
+/**
+ * Bind a construct to whatever element the source points at: an element that
+ * appears later (`v-if`) or is replaced (a new `key`) is followed — the old
+ * one released, the new one bound. `flush: 'post'` reads the ref after the
+ * DOM update that set it.
+ */
+function followElement<H extends { dispose(): void }>(
+    source: ElementSource,
+    create: (el: Element) => H,
+): { current(): H | null } {
+    let bound: Element | null = null;
+    let handle: H | null = null;
+    const bind = (el: Element | null): void => {
+        if (el === bound) return;
         handle?.dispose();
-        handle = null;
-    });
+        bound = el;
+        handle = el ? create(el) : null;
+    };
+    watch(() => resolve(source), bind, { flush: 'post' });
+    // a getter source is not reactive: the mount is its one chance to be read
+    onMounted(() => bind(resolve(source)));
+    onUnmounted(() => bind(null));
+    return { current: () => handle };
 }
 
-/** Keep geometry data-attributes in sync on an element ref. */
+/** Apply a style map to an element ref for the lifetime of the component
+ *  (and of the element: a late or swapped one is followed). A `Ref` map
+ *  updates the live handle when it changes. */
+export function useResponsive(source: ElementSource, map: StyleMap | Ref<StyleMap>): void {
+    const read = (): StyleMap => ('value' in (map as Ref<StyleMap>) ? (map as Ref<StyleMap>).value : (map as StyleMap));
+    const bound = followElement<ResponsiveHandle>(source, (el) => r$(el as HTMLElement, read()));
+    if ('value' in (map as Ref<StyleMap>)) {
+        watch(map as Ref<StyleMap>, (next) => bound.current()?.update(next));
+    }
+}
+
+/** Keep geometry data-attributes in sync on an element ref (followed like useResponsive's). */
 export function useGeometry(source: ElementSource, states: Record<string, PredicateInput>): void {
-    let handle: GeometryHandle | null = null;
-    onMounted(() => {
-        const el = resolve(source);
-        if (el) handle = geometry(el as HTMLElement, states);
-    });
-    onUnmounted(() => {
-        handle?.dispose();
-        handle = null;
-    });
+    followElement<GeometryHandle>(source, (el) => geometry(el as HTMLElement, states));
 }
 
 /** Install a token scale for the lifetime of the component. */
@@ -116,16 +126,28 @@ export function useBreakpoint(ref: string | number): ShallowRef<boolean> {
     return matches;
 }
 
+/** Same declaration: the same object, or the same keys with the same values. */
+function sameMap(a: StyleMap | null | undefined, b: StyleMap): boolean {
+    if (a === b) return true;
+    if (!a) return false;
+    const keys = Object.keys(b);
+    return keys.length === Object.keys(a).length && keys.every((k) => Object.is(a[k], b[k]));
+}
+
 /**
- * `v-responsive="{ fontSize: fluid(14, 24) }"` — the template form. The
- * directive owns the handle: updated bindings call `update()`, unmount
- * disposes.
+ * `v-responsive="{ fontSize: size }"` — the template form. The directive owns
+ * the handle: unmount disposes, and `updated` (which fires on EVERY
+ * re-render of the component) calls `update()` only when the declaration
+ * changed. Values are compared by identity: create them in setup()
+ * (`const size = fluid(14, 24)`); a `fluid()` call inside the template is a
+ * new value each render, and each render then updates.
  */
 export const vResponsive: ObjectDirective<HTMLElement, StyleMap> = {
     mounted(el, binding) {
         handles.set(el, r$(el, binding.value));
     },
     updated(el, binding) {
+        if (sameMap(binding.oldValue, binding.value)) return;
         handles.get(el)?.update(binding.value);
     },
     unmounted(el) {

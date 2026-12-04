@@ -18,7 +18,12 @@ import {
     createBreakpoint,
     injectResponsive,
     injectViewportWidth,
+    injectGeometry,
+    injectBreakpoint,
+    injectTokens,
+    injectScope,
 } from '../src/index.js';
+import { installMatchMediaStub } from '../../runtime/tests/helpers.js';
 
 function el(cls: string): HTMLElement {
     const node = document.createElement('div');
@@ -106,9 +111,37 @@ describe('signal readers', () => {
     });
 
     it('breakpoint match is a signal and releases its media-query listener', () => {
-        const binding = createBreakpoint(768);
-        expect(typeof binding.value()).toBe('boolean');
-        binding.destroy();
+        const mm = installMatchMediaStub(320);
+        try {
+            const binding = createBreakpoint(768);
+            expect(binding.value()).toBe(false);
+            expect(mm.listenerCount('(min-width: 768px)')).toBe(1);
+            binding.destroy();
+            expect(mm.listenerCount('(min-width: 768px)')).toBe(0);
+        } finally {
+            mm.uninstall();
+        }
+    });
+});
+
+describe('outside an injection context (A10)', () => {
+    it('inject* throws NG0203 before creating anything — no orphan construct or listener', () => {
+        const mm = installMatchMediaStub(320);
+        try {
+            const node = el('orphan');
+            expect(() => injectResponsive(node, { fontSize: r$.fluid(12, 20, { curve: 'exponential' }) })).toThrow(/NG0203/);
+            expect(() => injectGeometry(node, { wrapped: r$.whenWraps })).toThrow(/NG0203/);
+            expect(() => injectBreakpoint(768)).toThrow(/NG0203/);
+            expect(() => injectViewportWidth()).toThrow(/NG0203/);
+            expect(() => injectTokens({ '--space': r$.fluid(4, 8, { curve: 'exponential' }) })).toThrow(/NG0203/);
+            expect(() => injectScope()).toThrow(/NG0203/);
+            r$.flush();
+            expect(manifest()).toHaveLength(0);
+            expect(node.style.getPropertyValue('font-size')).toBe('');
+            expect(mm.listenerCount('(min-width: 768px)')).toBe(0);
+        } finally {
+            mm.uninstall();
+        }
     });
 });
 

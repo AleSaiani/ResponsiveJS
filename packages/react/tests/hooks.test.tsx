@@ -5,13 +5,14 @@
  * React renderer, not a mock.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { StrictMode, useRef, useState, act } from 'react';
+import { StrictMode, useEffect, useRef, useState, act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { r$, manifest } from '@responsivejs/runtime';
 import { __resetProvenance } from '@responsivejs/runtime/provenance';
 import { __resetViewportHub } from '@responsivejs/runtime/viewport';
 import { __resetConfig, configure } from '@responsivejs/runtime/config';
-import { useResponsive, useGeometry, useViewportWidth, useBreakpoint } from '../src/index.js';
+import { useResponsive, useGeometry, useViewportWidth, useBreakpoint, useScope } from '../src/index.js';
+import { installMatchMediaStub } from '../../runtime/tests/helpers.js';
 
 let container: HTMLElement;
 let root: Root;
@@ -100,13 +101,101 @@ describe('reactive readers', () => {
         expect(container.querySelector('.w')!.textContent).toBe('900');
     });
 
-    it('useBreakpoint reads a media query without leaking listeners', () => {
-        function Probe() {
-            return <span className="bp">{String(useBreakpoint(768))}</span>;
+    it('useBreakpoint holds one media-query listener while mounted and none after', () => {
+        const mm = installMatchMediaStub(320);
+        try {
+            function Probe() {
+                return <span className="bp">{String(useBreakpoint(768))}</span>;
+            }
+            act(() => root.render(<Probe />));
+            expect(container.querySelector('.bp')!.textContent).toBe('false');
+            expect(mm.listenerCount(QUERY_768)).toBe(1);
+            act(() => root.render(<></>));
+            expect(mm.listenerCount(QUERY_768)).toBe(0);
+        } finally {
+            mm.uninstall();
         }
-        act(() => root.render(<Probe />));
-        expect(['true', 'false']).toContain(container.querySelector('.bp')!.textContent);
-        act(() => root.render(<></>)); // dispose path must not throw
+    });
+});
+
+const QUERY_768 = '(min-width: 768px)';
+
+describe('the lifecycle matrix (A2, A13)', () => {
+    it('StrictMode: useBreakpoint still follows the viewport, with one listener', async () => {
+        const mm = installMatchMediaStub(320);
+        try {
+            function Probe() {
+                return <span className="bp">{String(useBreakpoint(768))}</span>;
+            }
+            act(() => root.render(<StrictMode><Probe /></StrictMode>));
+            expect(mm.listenerCount(QUERY_768)).toBe(1);
+            // the signal notifies on a microtask
+            await act(async () => {
+                mm.setWidth(1024);
+                await Promise.resolve();
+            });
+            expect(container.querySelector('.bp')!.textContent).toBe('true');
+            act(() => root.render(<></>));
+            expect(mm.listenerCount(QUERY_768)).toBe(0);
+        } finally {
+            mm.uninstall();
+        }
+    });
+
+    it('StrictMode: useScope accepts handles after the simulated remount, and releases them', () => {
+        function Card() {
+            const s = useScope();
+            const ref = useRef<HTMLDivElement>(null);
+            useEffect(() => {
+                s.add(r$(ref.current!, { padding: r$.fluid(4, 8, { curve: 'exponential' }) }));
+            }, [s]);
+            return <div ref={ref} className="scoped" />;
+        }
+        expect(() => act(() => root.render(<StrictMode><Card /></StrictMode>))).not.toThrow();
+        expect(manifest()).toHaveLength(1);
+        act(() => root.render(<></>));
+        expect(manifest()).toHaveLength(0);
+    });
+
+    it('late mount: an element that appears after the first render gets the map', () => {
+        function Late({ show }: { show: boolean }) {
+            const ref = useRef<HTMLDivElement>(null);
+            useResponsive(ref, { fontSize: r$.fluid(10, 20, { curve: 'exponential' }) });
+            return show ? <div ref={ref} className="late" /> : null;
+        }
+        act(() => root.render(<Late show={false} />));
+        expect(manifest()).toHaveLength(0);
+        act(() => root.render(<Late show />));
+        r$.flush();
+        expect(container.querySelector<HTMLElement>('.late')!.style.getPropertyValue('font-size')).toBe('10px');
+        expect(manifest()).toHaveLength(1);
+    });
+
+    it('element swap (a new key): the new element is styled, the old one released', () => {
+        function Swap({ k }: { k: string }) {
+            const ref = useRef<HTMLDivElement>(null);
+            useResponsive(ref, { fontSize: r$.fluid(10, 20, { curve: 'exponential' }) });
+            return <div key={k} ref={ref} className={k} />;
+        }
+        act(() => root.render(<Swap k="a" />));
+        r$.flush();
+        act(() => root.render(<Swap k="b" />));
+        r$.flush();
+        expect(container.querySelector<HTMLElement>('.b')!.style.getPropertyValue('font-size')).toBe('10px');
+        expect(manifest()).toHaveLength(1);
+    });
+
+    it('useGeometry follows a late element too', () => {
+        function Nav({ show }: { show: boolean }) {
+            const ref = useRef<HTMLElement>(null);
+            useGeometry(ref, { wrapped: r$.whenWraps });
+            return show ? <nav ref={ref} /> : null;
+        }
+        act(() => root.render(<Nav show={false} />));
+        act(() => root.render(<Nav show />));
+        expect(manifest().filter((e) => e.construct === 'geometry')).toHaveLength(1);
+        act(() => root.render(<></>));
+        expect(manifest()).toHaveLength(0);
     });
 });
 
