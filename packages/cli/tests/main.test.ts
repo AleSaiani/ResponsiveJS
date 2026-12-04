@@ -245,4 +245,27 @@ describe('rjs main', () => {
         expect(await main(['record', 'x.json', 'http://x'], io)).toBe(2);
         expect(err.join('\n')).toContain('no baselines');
     });
+
+    it('a library error is printed once, without a second r$ prefix', async () => {
+        const { io, err } = makeIo();
+        io.resolveDriver = vi.fn(async () => {
+            throw new Error('r$: http://x answered HTTP 404 — refusing to measure an error page');
+        });
+        expect(await main(['analyze', 'http://x'], io)).toBe(2);
+        expect(err[0]).toBe('r$ ✗ http://x answered HTTP 404 — refusing to measure an error page');
+    });
+
+    it('SARIF names the CLI version, and verify points at the contract file', async () => {
+        const version = makeIo();
+        await main(['--version'], version.io);
+
+        const a = makeIo();
+        await main(['analyze', 'http://x', '-w', '320', '-s', '.card', '-f', 'sarif', '--no-a11y'], a.io);
+        expect(JSON.parse(a.out.join('\n')).runs[0].tool.driver.version).toBe(version.out[0]);
+
+        const v = makeIo({ 'c.json': CONTRACT });
+        await main(['verify', 'c.json', 'http://x', '-f', 'sarif'], v.io);
+        const result = JSON.parse(v.out.join('\n')).runs[0].results[0];
+        expect(result.locations[0].physicalLocation.artifactLocation.uri).toBe('c.json');
+    });
 });

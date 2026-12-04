@@ -8,6 +8,15 @@
 
 import type { ViewportSnapshot } from '@responsivejs/core/types';
 
+/**
+ * Evaluated after every resize, after the settle delay: a web font that
+ * finishes loading mid-sweep reflows the text, and a width measured before
+ * it would be graded on the fallback font. Resolves at once when no font is
+ * pending (or the page has no FontFaceSet).
+ */
+export const FONTS_READY_EXPRESSION =
+    "document.fonts && document.fonts.status !== 'loaded' ? document.fonts.ready.then(() => true) : true";
+
 export interface MeasurementSource {
     /** 'playwright' | 'cdp' | custom. */
     readonly kind: string;

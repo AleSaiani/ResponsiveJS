@@ -7,6 +7,7 @@
 
 import type { SnapshotStore, Violation } from '@responsivejs/core/types';
 import type { UnifiedReport } from '../analyze/core.js';
+import { atWidths } from './reporter.js';
 
 export interface PageAudit {
     url: string;
@@ -63,13 +64,13 @@ function violationsSection(report: UnifiedReport): string {
             (byElement.get(el) ?? byElement.set(el, []).get(el)!).push(v);
         }
         const rows = [...byElement].map(([el, vs]) => {
-            const widths = [...new Set(vs.map((v) => v.width))].sort((a, b) => a - b).join(', ');
+            const widths = atWidths([...new Set(vs.map((v) => v.width))].sort((a, b) => a - b));
             const first = vs[0];
             const owner = first.owner
                 ? `<div class="owner">owned by <code>${esc(first.owner.construct)}</code>${first.owner.source ? ` at <code>${esc(first.owner.source)}</code>` : ''}</div>`
                 : '';
             return `<li><span class="dot" style="background:${SEV_COLOR[sevOf(first)]}"></span>
-<code>${esc(el)}</code> <span class="w">@${widths}px</span> — ${esc(first.detail)}${owner}</li>`;
+<code>${esc(el)}</code><span class="w">${widths}</span> — ${esc(first.detail)}${owner}</li>`;
         });
         blocks.push(`<details open><summary>${esc(rule)} <span class="count">${violations.length}</span></summary>
 <ul>${rows.join('\n')}</ul></details>`);
@@ -87,23 +88,37 @@ function fixesSection(report: UnifiedReport): string {
 <tbody>${rows.join('\n')}</tbody></table>`;
 }
 
-/** Violation rectangles at one width, as percentage-positioned overlay divs. */
-function overlayBoxes(store: SnapshotStore, report: UnifiedReport, width: number): string {
+/**
+ * Violation rectangles at one width, as percentage-positioned overlay divs.
+ * The screenshot is the viewport, the rects are viewport coordinates: a box
+ * is clipped to the frame, and one entirely outside it (below the fold, an
+ * overflow past the edge) is counted instead of drawn off the image.
+ */
+function overlayBoxes(store: SnapshotStore, report: UnifiedReport, width: number): { html: string; outside: number } {
     const snapshot = store.snapshots.get(width);
-    if (!snapshot) return '';
+    if (!snapshot) return { html: '', outside: 0 };
     const boxes: string[] = [];
+    let outside = 0;
     for (const v of report.violations) {
         if (v.width !== width || !v.element) continue;
         const selector = v.element.replace(/\[\d+\]$/, '');
         const index = Number(/\[(\d+)\]$/.exec(v.element)?.[1] ?? 0);
         const el = snapshot.elements.get(selector)?.find((e) => e.index === index);
         if (!el || el.rect.width <= 0) continue;
+        const left = Math.max(0, el.rect.x);
+        const top = Math.max(0, el.rect.y);
+        const right = Math.min(width, el.rect.right);
+        const bottom = Math.min(snapshot.height, el.rect.bottom);
+        if (right <= left || bottom <= top) {
+            outside++;
+            continue;
+        }
         const pct = (n: number, base: number): string => `${((n / base) * 100).toFixed(2)}%`;
         boxes.push(
-            `<div class="box" style="left:${pct(el.rect.x, width)};top:${pct(el.rect.y, snapshot.height)};width:${pct(el.rect.width, width)};height:${pct(el.rect.height, snapshot.height)};border-color:${SEV_COLOR[sevOf(v)]}" title="${esc(`${v.rule} ${v.element}: ${v.detail}`)}"></div>`,
+            `<div class="box" style="left:${pct(left, width)};top:${pct(top, snapshot.height)};width:${pct(right - left, width)};height:${pct(bottom - top, snapshot.height)};border-color:${SEV_COLOR[sevOf(v)]}" title="${esc(`${v.rule} ${v.element}: ${v.detail}`)}"></div>`,
         );
     }
-    return boxes.join('\n');
+    return { html: boxes.join('\n'), outside };
 }
 
 function screenshotsSection(page: PageAudit): string {
@@ -111,14 +126,16 @@ function screenshotsSection(page: PageAudit): string {
     if (!shots || shots.size === 0) return '';
     const figures = [...shots]
         .sort((a, b) => a[0] - b[0])
-        .map(
-            ([w, bytes]) => `<figure>
-<figcaption>@${w}px</figcaption>
+        .map(([w, bytes]) => {
+            const boxes = page.store ? overlayBoxes(page.store, page.report, w) : { html: '', outside: 0 };
+            const note = boxes.outside > 0 ? ` <span class="hint">(${boxes.outside} outside the frame)</span>` : '';
+            return `<figure>
+<figcaption>@${w}px${note}</figcaption>
 <div class="shot" style="max-width:${w}px">
 <img src="data:image/png;base64,${toBase64(bytes)}" alt="viewport at ${w}px" />
-${page.store ? overlayBoxes(page.store, page.report, w) : ''}
-</div></figure>`,
-        );
+${boxes.html}
+</div></figure>`;
+        });
     return `<h3>Screenshots <span class="hint">(boxes = measured violation rects)</span></h3>
 <div class="shots">${figures.join('\n')}</div>`;
 }

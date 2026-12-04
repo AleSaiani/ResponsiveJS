@@ -5,7 +5,7 @@
 
 import { parseArgs } from 'node:util';
 import { readFile, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
+import { cliVersion } from './version.js';
 import { resolveDriver, type DriverChoice, type ResolvedDriver } from './drivers.js';
 import { runAnalyze } from './commands/analyze.js';
 import { runVerify } from './commands/verify.js';
@@ -131,7 +131,7 @@ export async function main(argv: string[], io: CliIo = defaultIo()): Promise<num
     const { values, positionals } = parsed;
 
     if (values.version) {
-        io.stdout(createRequire(import.meta.url)('../package.json').version as string);
+        io.stdout(cliVersion());
         return 0;
     }
     if (values.help || positionals.length === 0) {
@@ -179,9 +179,14 @@ export async function main(argv: string[], io: CliIo = defaultIo()): Promise<num
                 return 2;
         }
     } catch (e) {
-        io.stderr(`r$ ✗ ${(e as Error).message}`);
+        io.stderr(errorLine(e));
         return 2;
     }
+}
+
+/** Library errors already start with "r$: " — one marker per line is enough. */
+function errorLine(e: unknown): string {
+    return `r$ ✗ ${(e as Error).message.replace(/^r\$: /, '')}`;
 }
 
 function requireArgs(args: string[], count: number, usage: string): void {

@@ -102,6 +102,11 @@ export function inViewport(r: Rect, viewportWidth: number, viewportHeight?: numb
     return true;
 }
 
+/** No horizontal overlap with the viewport at all (an off-canvas drawer). */
+export function outsideViewportX(r: Rect, viewportWidth: number): boolean {
+    return r.right <= 0 || r.x >= viewportWidth;
+}
+
 /** Width ratio between two rects */
 export function widthRatio(a: Rect, b: Rect): number {
     return b.width > 0 ? a.width / b.width : Infinity;

@@ -10,7 +10,7 @@
  */
 
 import type { ViewportSnapshot } from '@responsivejs/core/types';
-import type { MeasurementSource } from './types.js';
+import { FONTS_READY_EXPRESSION, type MeasurementSource } from './types.js';
 import { buildCollectExpression } from '../browser/inject.js';
 import { fromWire, type ViewportSnapshotWire } from '../browser/wire.js';
 
@@ -32,10 +32,13 @@ export interface EvalSourceOptions {
     settleMs?: number;
     /** Allowed drift (px) between requested and live width when no setter exists. */
     widthTolerance?: number;
+    /** What the report names as the measurement source (`sources.measurement`):
+     *  the driver behind the eval primitive, e.g. 'agent-browser'. Default 'eval'. */
+    kind?: string;
 }
 
 export class EvalSource implements MeasurementSource {
-    readonly kind = 'eval';
+    readonly kind: string;
     open?: (url: string) => Promise<void>;
     screenshot?: () => Promise<Uint8Array>;
 
@@ -49,6 +52,7 @@ export class EvalSource implements MeasurementSource {
         private readonly evalFn: EvalFn,
         opts: EvalSourceOptions = {},
     ) {
+        this.kind = opts.kind ?? 'eval';
         this.setter = opts.setViewport;
         this.settleMs = opts.settleMs ?? 50;
         this.widthTolerance = opts.widthTolerance ?? 1;
@@ -61,6 +65,7 @@ export class EvalSource implements MeasurementSource {
         if (this.setter) {
             await this.setter(width, height);
             await delay(this.settleMs);
+            await this.evaluate(FONTS_READY_EXPRESSION);
             // Trust, then verify: a resize can silently not take (a headed
             // window has a minimum width, a transport drops the command), and
             // the snapshot would then label the live width as the requested one.
