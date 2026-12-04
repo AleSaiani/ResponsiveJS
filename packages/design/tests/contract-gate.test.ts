@@ -114,6 +114,18 @@ describe('a rule whose targets were never measured fails', () => {
         expect(report.violations.some((v) => v.rule === 'contract.noTargets')).toBe(false);
     });
 
+    it('a rule whose targets exist but that checked nothing is not a pass', () => {
+        // breakpointSafe at 1024 needs widths around 1024: the sweep has none
+        const report = verifyContract({ version: 1, rules: [{ id: 'bp', assert: 'breakpointSafe', args: { breakpoints: [1024] } }] }, store());
+        const rule = report.rules.find((r) => r.ruleId === 'bp')!;
+        expect(rule.checks).toBe(0);
+        expect(rule.pass).toBe(false);
+        const v = report.violations.find((x) => x.ruleId === 'bp')!;
+        expect(v.rule).toBe('contract.noTargets');
+        expect(v.detail).toMatch(/checked nothing/);
+        expect(report.pass).toBe(false);
+    });
+
     it('a profile name is a bundled profile, not anything the object prototype answers to', () => {
         for (const profile of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
             expect(() => verifyContract({ version: 1, designSystem: { profile }, rules: [] }, store()), profile).toThrow(

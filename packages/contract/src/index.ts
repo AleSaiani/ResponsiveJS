@@ -35,6 +35,8 @@ export {
 
 export { inRange, describeRange } from './range.js';
 
+export { withRuleIds } from './ids.js';
+
 export {
     validateContract,
     parseContract,

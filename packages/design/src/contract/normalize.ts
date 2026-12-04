@@ -8,6 +8,7 @@ import {
     parseContract,
     resolveAliases,
     CONSTRAINT_REGISTRY,
+    withRuleIds,
     type DesignContract,
     type ContractRule,
 } from '@responsivejs/contract';
@@ -35,7 +36,7 @@ export interface NormalizedContract {
 export function normalizeContract(input: DesignContract | object): NormalizedContract {
     const parsed = resolveAliases(parseContract(input));
 
-    const rules: ContractRule[] = parsed.rules.map((r, i) => (r.id ? r : { ...r, id: `rule-${i + 1}-${r.assert}` }));
+    const rules: ContractRule[] = withRuleIds(parsed.rules);
     const authored = new Set(rules);
 
     if (parsed.designSystem) {

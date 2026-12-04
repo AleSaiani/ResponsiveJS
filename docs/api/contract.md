@@ -79,10 +79,13 @@ contract(name?)                       // → ContractBuilder
     .score({ min?, metrics?, scope?, when? })
     .baseline(selector, prop, tolerance?)
     .build()                          // validated DesignContract (throws ContractValidationError)
-    .toJSON()
+    .toJSON()                         // the same object, so JSON.stringify(builder, null, 2) is the file
 ```
 
-Round-trip guarantee: `parseContract(builder.toJSON())` is the identity.
+Round-trip guarantee: `parseContract(JSON.stringify(builder))` is the identity. Rules without an
+`id` get `rule-<n>-<assert>`. If an explicit id already uses that name, the derived one gets a `-2`
+suffix. `withRuleIds(rules)` is the same derivation, exported for tools that build contracts
+another way.
 
 ## Loader
 
@@ -124,7 +127,8 @@ Semantics:
   scroll/clip container (warning) and `focusVisible` (info — only the resting state is
   measurable). An explicit `severity` always wins.
 - **No targets** — a rule whose selector matched no element at any width in its range fails
-  as `contract.noTargets` (`hidden` excepted: absence is its pass). A run with zero checks
+  as `contract.noTargets` (`hidden` excepted: absence is its pass), and so does an authored rule
+  that ran zero checks in its range (nothing there to measure). A run with zero checks
   fails as `contract.noChecks`.
 - **Scores** — thresholds check the average, or every in-range width when `when` is set;
   failures surface both as `ScoreCheckResult` and as synthetic `score.<metric>` violations.

@@ -83,14 +83,16 @@ export class StoreQuery {
         const snapshot = this.store.snapshots.get(width);
         if (snapshot) return new WidthQuery(snapshot);
 
-        // Find nearest width
-        let nearest = this.store.widths[0];
-        let minDist = Math.abs(width - nearest);
-        for (const w of this.store.widths) {
+        // Nearest MEASURED width: `widths` may list widths that have no snapshot
+        let nearest: ViewportSnapshot | undefined;
+        let minDist = Infinity;
+        for (const [w, s] of this.store.snapshots) {
             const dist = Math.abs(width - w);
-            if (dist < minDist) { nearest = w; minDist = dist; }
+            // a tie goes to the narrower width, whatever the Map's insertion order
+            if (dist < minDist || (dist === minDist && nearest && w < nearest.width)) { nearest = s; minDist = dist; }
         }
-        return new WidthQuery(this.store.snapshots.get(nearest)!);
+        if (!nearest) throw new Error(`r$: no measured width in this store to answer for ${width}px`);
+        return new WidthQuery(nearest);
     }
 
     /** Build a curve: one property across all viewport widths */

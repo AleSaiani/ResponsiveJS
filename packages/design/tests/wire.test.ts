@@ -57,6 +57,14 @@ describe('wire round-trip', () => {
         expect(back.snapshots.get(1280)!.manifest).toEqual(manifest);
     });
 
+    it('storeFromJSON names what is wrong with a malformed store instead of failing deep inside', () => {
+        const bad = (json: unknown) => () => storeFromJSON(json as never);
+        expect(bad({})).toThrow(/serialized store.*widths/);
+        expect(bad({ widths: [320], selectors: [], snapshots: {} })).toThrow(/serialized store.*snapshots/);
+        expect(bad({ widths: [320], selectors: [], snapshots: [[320, null]] })).toThrow(/serialized store.*snapshots\[0\]/);
+        expect(bad(null)).toThrow(/serialized store/);
+    });
+
     it('storeFromJSON output feeds the scoring core (Maps, not objects)', () => {
         const store = makeStore([320], ['.a']);
         const back = storeFromJSON(JSON.parse(JSON.stringify(storeToJSON(store))));

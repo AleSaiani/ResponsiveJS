@@ -138,6 +138,25 @@ function verifyStore(input: DesignContract | object, store: SnapshotStore): Cont
         const report = asserter.report();
         totalChecks += report.total;
 
+        // Its targets exist, yet the rule had nothing to measure (breakpointSafe
+        // with no swept width around its breakpoint, a minSize on inline boxes):
+        // the same "validated nothing" as a selector that matched nothing.
+        if (isAuthored && !ABSENCE_IS_PASS.has(rule.assert) && report.total === 0) {
+            const violation: ContractViolation = {
+                rule: 'contract.noTargets',
+                element: ruleSelectors(rule).join(', ') || 'page',
+                detail:
+                    `${rule.assert}: the rule checked nothing at the measured widths${rule.when ? ' in range' : ''} ` +
+                    `(${scoped.widths.join(', ')}px) — sweep the widths it needs, or drop the rule.`,
+                severity: rule.severity ?? 'error',
+                ruleId: rule.id!,
+                ...(rule.description ? { ruleDescription: rule.description } : {}),
+            };
+            allViolations.push(violation);
+            ruleResults.push({ ruleId: rule.id!, assert: rule.assert, when: rule.when, pass: false, checks: 0, violations: [violation] });
+            continue;
+        }
+
         const violations: ContractViolation[] = report.violations.map((v) => ({
             ...v,
             severity: effectiveSeverity(rule, v, isAuthored),
