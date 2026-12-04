@@ -1,15 +1,17 @@
 /**
  * Live re-check — a MutationObserver in the page raises a dirty flag the
- * panel polls; a debounced quick check follows. Our own artifacts (the
- * flash highlight, the r$ overlay) are filtered out or every highlight
- * would trigger a re-measure of itself.
+ * panel polls; a debounced quick check follows. Our own artifacts — every
+ * node marked `data-rjs-devtool` (picker box, flash highlight, sweep
+ * iframe) and the r$ overlay — are filtered out, or every highlight would
+ * trigger a re-measure of itself.
  */
 
 export const WATCH_START_EXPRESSION = `(() => {
     if (window.__rjs_watch) return 'on';
     const ours = (node) => {
         for (let n = node; n; n = n.parentNode) {
-            if (n.id === '__rjs_hl' || (n.tagName && n.tagName.toLowerCase() === 'rjs-overlay')) return true;
+            if (n.nodeType === 1 && (n.hasAttribute('data-rjs-devtool') || n.id === '__rjs_hl')) return true;
+            if (n.tagName && n.tagName.toLowerCase() === 'rjs-overlay') return true;
         }
         return false;
     };

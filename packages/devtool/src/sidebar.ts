@@ -4,15 +4,16 @@
  * panel selection: shows the unique selector, and on Measure (or
  * automatically, when auto is on) plots every measurable property of the
  * SELECTED element across the configured widths. Pins land in the same
- * per-origin store the panel reads.
+ * per-page store the panel reads.
  */
 
 import { curveOf } from './engine.js';
-import { evalInPage, measure, modeNote } from './devtools-io.js';
+import { evalInPage, measure, modeNote, selectionProblem } from './devtools-io.js';
 import { curveCard, discreteCard, el } from './cards.js';
 import { toTrack, parsePropList } from './props.js';
-import { SELECTED_ELEMENT_EXPRESSION } from './select-element.js';
-import { loadSettings, saveSettings, loadPins, savePins } from './settings.js';
+import { SELECTED_ELEMENT_EXPRESSION, type SelectedElement } from './select-element.js';
+import { loadSettings, saveSettings, loadPins, savePins, DEFAULT_SETTINGS } from './settings.js';
+import { PAGE_LOCATION_EXPRESSION, pageKeyOf, parseWidths, type PageLocation } from './panel-model.js';
 
 const MEASURABLE = ['fontSize', 'width', 'height', 'x', 'y'] as const;
 
@@ -26,11 +27,15 @@ function status(text: string): void {
 }
 
 async function refreshSelection(): Promise<void> {
-    currentSelector = await evalInPage<string | null>(SELECTED_ELEMENT_EXPRESSION).catch(() => null);
-    $('selector').textContent = currentSelector ?? '(nothing selected)';
-    if (currentSelector && $<HTMLInputElement>('auto').checked) {
+    const selected = await evalInPage<SelectedElement>(SELECTED_ELEMENT_EXPRESSION).catch(() => null);
+    const problem = selected ? selectionProblem(selected) : 'the selection could not be read';
+    currentSelector = problem ? null : (selected?.selector ?? null);
+    $('selector').textContent = selected?.selector ?? '(nothing selected)';
+    if (problem) {
+        if (selected?.selector) status(`✗ ${problem}`);
+    } else if ($<HTMLInputElement>('auto').checked) {
         void measureSelected();
-    } else if (currentSelector) {
+    } else {
         status('press Measure to plot f(width)');
     }
 }
@@ -41,10 +46,11 @@ async function measureSelected(): Promise<void> {
     const selector = currentSelector;
     try {
         const settings = await loadSettings();
-        const widths = settings.widths
-            .split(',')
-            .map((s) => Number(s.trim()))
-            .filter((n) => Number.isFinite(n) && n > 0);
+        const { widths, invalid } = parseWidths(settings.widths || DEFAULT_SETTINGS.widths);
+        if (invalid.length > 0 || widths.length === 0) {
+            status(`✗ widths "${settings.widths}" — set positive numbers in the r$ panel (e.g. 320,768,1280)`);
+            return;
+        }
         status(`measuring at ${widths.join(', ')}px…`);
         const inspection = await measure(
             {
@@ -64,13 +70,16 @@ async function measureSelected(): Promise<void> {
             grid.append(
                 curveCard(prop, curve, () => {
                     void (async () => {
-                        const origin = await evalInPage<string>('location.origin').catch(() => '');
-                        if (!origin) return;
-                        const pins = await loadPins(origin);
+                        const key = pageKeyOf(await evalInPage<PageLocation>(PAGE_LOCATION_EXPRESSION));
+                        if (!key) {
+                            status('✗ this page has no stable address to keep pins under (data:, about:)');
+                            return;
+                        }
+                        const pins = await loadPins(key);
                         pins.push({ selector, prop, curve: [...curve.entries()] });
-                        await savePins(origin, pins);
+                        await savePins(key, pins);
                         status(`pinned ${selector} · ${prop} — see the r$ panel's Contract tab`);
-                    })();
+                    })().catch((e: unknown) => status(`✗ ${e instanceof Error ? e.message : String(e)}`));
                 }),
             );
         }

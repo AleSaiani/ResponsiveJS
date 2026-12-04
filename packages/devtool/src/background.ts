@@ -2,87 +2,61 @@
 /**
  * Background service worker — the chrome.debugger proxy. The devtools panel
  * cannot use chrome.debugger directly, so CDP commands hop through here:
- * panel → runtime message → debugger.sendCommand → response.
- *
- * Attach quirk: when ANY frame in the tab belongs to a different extension
- * (password managers inject chrome-extension:// iframes), attach({tabId})
- * fails with "Cannot access a chrome-extension:// URL of different
- * extension". Fallback: attach to the tab's PAGE TARGET directly — same
- * protocol, foreign frames skipped.
+ * panel → runtime message → DebugSessions → debugger.sendCommand → response.
+ * Who holds a tab, and when it is released, is DebugSessions' job (see
+ * debug-session.ts); this file only wires Chrome's events to it.
  */
+
+import { DebugSessions, CLIENT_PORT_PREFIX, type DebuggerApi } from './debug-session.js';
 
 interface CdpMessage {
     type: 'cdp.attach' | 'cdp.send' | 'cdp.detach';
     tabId: number;
+    /** Which devtools page is asking (panel, sidebar — one per DevTools window). */
+    clientId?: string;
     /** attach only: the inspected page's location.href, for target matching. */
     pageUrl?: string;
     method?: string;
     params?: Record<string, unknown>;
 }
 
-/** tabId → the debuggee that worked ({tabId} or {targetId}). */
-const debuggees = new Map<number, chrome.debugger.Debuggee>();
+const api: DebuggerApi = {
+    attach: (debuggee, version) => chrome.debugger.attach(debuggee, version),
+    detach: (debuggee) => chrome.debugger.detach(debuggee),
+    sendCommand: (debuggee, method, params) => chrome.debugger.sendCommand(debuggee, method, params),
+    getTargets: () => chrome.debugger.getTargets(),
+};
 
-const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-
-async function attach(tabId: number, pageUrl?: string): Promise<void> {
-    if (debuggees.has(tabId)) return; // already attached (re-entrant panels)
-    const direct: chrome.debugger.Debuggee = { tabId };
-    try {
-        await chrome.debugger.attach(direct, '1.3');
-        debuggees.set(tabId, direct);
-        return;
-    } catch (tabError) {
-        // Foreign-extension frames poison tab-level attach; go for the page
-        // TARGET. NOTE: DevTools being open marks the target `attached` —
-        // that is not ours to filter on.
-        const targets = await chrome.debugger.getTargets();
-        const page =
-            targets.find((t) => t.type === 'page' && t.tabId === tabId) ??
-            (pageUrl ? targets.find((t) => t.type === 'page' && t.url === pageUrl) : undefined);
-        if (!page) {
-            throw new Error(`${errMsg(tabError)} (no page target found for the tab either)`, { cause: tabError });
-        }
-        try {
-            const byTarget: chrome.debugger.Debuggee = { targetId: page.id };
-            await chrome.debugger.attach(byTarget, '1.3');
-            debuggees.set(tabId, byTarget);
-        } catch (targetError) {
-            throw new Error(`tab attach: ${errMsg(tabError)}; page-target attach: ${errMsg(targetError)}`, {
-                cause: targetError,
-            });
-        }
-    }
-}
-
-async function detach(tabId: number): Promise<void> {
-    const debuggee = debuggees.get(tabId);
-    debuggees.delete(tabId);
-    if (debuggee) await chrome.debugger.detach(debuggee);
-}
+const sessions = new DebugSessions(api);
 
 chrome.runtime.onMessage.addListener((msg: CdpMessage, _sender, sendResponse) => {
     const done = (result?: unknown): void => sendResponse({ ok: true, result });
     const fail = (e: unknown): void => sendResponse({ error: e instanceof Error ? e.message : String(e) });
+    const client = msg.clientId ?? 'anonymous';
 
     if (msg.type === 'cdp.attach') {
-        attach(msg.tabId, msg.pageUrl).then(done, fail);
+        sessions.acquire(msg.tabId, client, msg.pageUrl).then(() => done(), fail);
     } else if (msg.type === 'cdp.send') {
-        const debuggee = debuggees.get(msg.tabId) ?? { tabId: msg.tabId };
-        chrome.debugger.sendCommand(debuggee, msg.method!, msg.params).then(done, fail);
+        sessions.send(msg.tabId, client, msg.method!, msg.params).then(done, fail);
     } else if (msg.type === 'cdp.detach') {
-        // Detaching an already-detached target is fine — never an error.
-        detach(msg.tabId).then(done, () => done());
+        sessions.release(msg.tabId, client).then(() => done(), fail);
     } else {
         return false;
     }
     return true; // keep sendResponse alive for the async reply
 });
 
-// If the user clicks Chrome's "Cancel" on the debugger bar, drop our record
-// so the next attach starts clean.
-chrome.debugger.onDetach.addListener((source) => {
-    for (const [tabId, d] of debuggees) {
-        if (d.tabId === source.tabId || d.targetId === source.targetId) debuggees.delete(tabId);
-    }
+// A devtools page holds a port for its lifetime: when DevTools closes (even
+// mid-sweep, before its own detach could run) the port drops, and so does
+// everything that page held.
+chrome.runtime.onConnect.addListener((port) => {
+    if (!port.name.startsWith(CLIENT_PORT_PREFIX)) return;
+    const client = port.name.slice(CLIENT_PORT_PREFIX.length);
+    port.onDisconnect.addListener(() => {
+        sessions.dropClient(client).catch((e: unknown) => console.warn('r$ devtool: releasing the debugger failed', e));
+    });
 });
+
+// The user clicked Chrome's "Cancel" on the debugger bar, or the tab closed:
+// the holder's next command reports it instead of failing obscurely.
+chrome.debugger.onDetach.addListener((source, reason) => sessions.detached(source, String(reason)));

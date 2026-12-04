@@ -5,45 +5,54 @@
  * Page report (full-width sweep, diff vs the previous one), Element
  * f(width) (mouse picker / $0 / selector → every property as a measured
  * curve, arbitrary extras included), Contract (pins → JSON). Settings and
- * pins persist in chrome.storage (pins per origin); `live` re-checks the
- * page on DOM mutations. Everything measured via CDP emulation, with
- * automatic iframe-emulation fallback when the debugger is blocked.
+ * pins persist in chrome.storage (pins per page); `live` re-checks the page
+ * on DOM mutations. Everything measured via CDP emulation, with automatic
+ * iframe-emulation fallback when the debugger is blocked. The decisions
+ * live in panel-model.ts, the views in report-view.ts and inspector-view.ts;
+ * this file holds the state and wires them to the DOM.
  */
 
 import { analyzeStore, buildCollectExpression, fromWire, type UnifiedReport, type ViewportSnapshotWire } from '@responsivejs/design/browser';
 import type { SnapshotStore, Violation } from '@responsivejs/core/types';
-import { curveOf, harnessSweep, type MeasureConfig } from './engine.js';
-import { evalInPage, measure, modeNote } from './devtools-io.js';
-import { curveCard, discreteCard, el, fmt } from './cards.js';
-import { buildRecordedContract, presentSelectors, type RecordedBaseline } from './recorder.js';
-import { toTrack, parsePropList } from './props.js';
-import { SELECTED_ELEMENT_EXPRESSION } from './select-element.js';
-import { PICKER_INSTALL_EXPRESSION, PICKER_POLL_EXPRESSION, type PickState } from './picker.js';
-import { buildHighlightExpression } from './highlight.js';
-import { diffSweeps, type SweepDiff } from './diff.js';
+import { harnessSweep, PAGE_SELECTORS, type MeasureConfig } from './engine.js';
+import { evalInPage, measure, modeNote, selectionProblem } from './devtools-io.js';
+import { el } from './cards.js';
+import { buildRecordedContract, contractWidths, presentSelectors, type RecordedBaseline } from './recorder.js';
+import { parsePropList } from './props.js';
+import { SELECTED_ELEMENT_EXPRESSION, type SelectedElement } from './select-element.js';
+import { diffSweeps } from './diff.js';
 import { WATCH_START_EXPRESSION, WATCH_POLL_EXPRESSION, WATCH_STOP_EXPRESSION } from './watch.js';
-import { loadSettings, saveSettings, loadPins, savePins, onPinsChanged } from './settings.js';
-
-const MEASURABLE = ['fontSize', 'width', 'height', 'x', 'y'] as const;
-const DEFAULT_SELECTORS = ['main', 'header', 'footer', 'nav', 'section', 'h1', 'h2', 'p', 'a[href]', 'button', 'input', 'img'];
+import { loadSettings, saveSettings, loadPins, savePins, onPinsChanged, DEFAULT_SETTINGS } from './settings.js';
+import { contractName, Ops, PAGE_LOCATION_EXPRESSION, pageKeyOf, parseWidths, type PageLocation } from './panel-model.js';
+import { renderReport, renderDiff } from './report-view.js';
+import { renderElementProps, waitForPick } from './inspector-view.js';
 
 // ─── state ──────────────────────────────────────────────────────────────
 
 let pageStore: SnapshotStore | null = null;
+/** A quick check measured one width; only a sweep stands for the page. */
+let pageKind: 'quick' | 'sweep' | null = null;
 let report: UnifiedReport | null = null;
 let previous: { store: SnapshotStore; violations: Violation[] } | null = null;
 let baselines: RecordedBaseline[] = [];
-let origin = '';
+let pageKey = '';
+let pageGeneration = 0;
+let stopPins: (() => void) | null = null;
 let watchTimer: ReturnType<typeof setInterval> | undefined;
 let recheckTimer: ReturnType<typeof setTimeout> | undefined;
+const ops = new Ops();
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
-function widths(): number[] {
-    return ($<HTMLInputElement>('widths').value || '320,768,1280')
-        .split(',')
-        .map((s) => Number(s.trim()))
-        .filter((n) => Number.isFinite(n) && n > 0);
+/** The configured widths, or null (with the reason in the status line). */
+function widths(): number[] | null {
+    const { widths: ws, invalid } = parseWidths($<HTMLInputElement>('widths').value || DEFAULT_SETTINGS.widths);
+    if (invalid.length > 0 || ws.length === 0) {
+        const what = invalid.length > 0 ? `cannot read ${invalid.map((s) => `"${s}"`).join(', ')}` : 'none given';
+        status(`✗ widths: ${what} — positive numbers, comma-separated (e.g. 320,768,1280)`);
+        return null;
+    }
+    return ws;
 }
 
 function status(text: string): void {
@@ -61,6 +70,28 @@ function explainCdpError(message: string): string {
     return message;
 }
 
+/**
+ * Run one measuring operation: refused while another runs, discarded if the
+ * page navigates meanwhile. With live on, the mutations the operation itself
+ * caused (emulated resizes, our highlight) are drained before it ends.
+ */
+async function exclusive<T>(name: string, work: () => Promise<T>): Promise<T | undefined> {
+    const outcome = await ops.run(name, async () => {
+        const value = await work();
+        if ($<HTMLInputElement>('live').checked) await evalInPage(WATCH_POLL_EXPRESSION);
+        return value;
+    });
+    if (outcome.status === 'busy') {
+        status(`✗ ${outcome.running} is still running — wait for it to finish`);
+        return undefined;
+    }
+    if (outcome.status === 'stale') {
+        status('the page navigated during the measurement — its results were discarded; measure again');
+        return undefined;
+    }
+    return outcome.value;
+}
+
 // ─── tabs ───────────────────────────────────────────────────────────────
 
 function showTab(name: string): void {
@@ -75,17 +106,26 @@ function showTab(name: string): void {
 // ─── page report ────────────────────────────────────────────────────────
 
 async function quickCheck(auto = false): Promise<void> {
+    if (auto && pageKind === 'sweep') {
+        // one width must not overwrite a sweep: say it may be stale instead
+        status(`the page changed (${new Date().toLocaleTimeString()}) — the sweep above may be out of date; Sweep page to refresh it`);
+        return;
+    }
     if (!auto) status('measuring at the live viewport…');
-    const wire = await evalInPage<ViewportSnapshotWire>(buildCollectExpression({ selectors: DEFAULT_SELECTORS }));
+    const wire = await exclusive('a quick check', () =>
+        evalInPage<ViewportSnapshotWire>(buildCollectExpression({ selectors: PAGE_SELECTORS })),
+    );
+    if (!wire) return;
     const snap = fromWire(wire);
     pageStore = {
         snapshots: new Map([[snap.width, snap]]),
         widths: [snap.width],
-        selectors: DEFAULT_SELECTORS,
+        selectors: PAGE_SELECTORS,
         ...(snap.manifest ? { manifest: snap.manifest } : {}),
     };
+    pageKind = 'quick';
     report = analyzeStore(pageStore);
-    renderReport();
+    renderReport(report, status);
     if (!auto) {
         showTab('page');
         status(`live check at ${snap.width}px — Sweep page for every width`);
@@ -96,145 +136,48 @@ async function quickCheck(auto = false): Promise<void> {
 
 async function sweepPage(): Promise<void> {
     const ws = widths();
+    if (!ws) return;
     status(`sweeping ${ws.join(', ')}px (the yellow debugger bar is expected)…`);
     try {
-        const outgoing = pageStore && report && pageStore.widths.length > 1 ? { store: pageStore, violations: report.violations } : null;
-        const { store, mode } = await measure(
-            { widths: ws, selectors: DEFAULT_SELECTORS },
-            () => status('debugger blocked by another extension — iframe emulation (fresh same-origin load)…'),
+        const outgoing = pageStore && report && pageKind === 'sweep' ? { store: pageStore, violations: report.violations } : null;
+        const measured = await exclusive('a sweep', () =>
+            measure({ widths: ws, selectors: PAGE_SELECTORS }, () =>
+                status('debugger blocked by another extension — iframe emulation (fresh same-origin load)…'),
+            ),
         );
+        if (!measured) return;
         previous = outgoing;
-        pageStore = store;
-        report = analyzeStore(store);
-        renderReport();
-        renderDiff(previous ? diffSweeps(previous, { store, violations: report.violations }) : null);
+        pageStore = measured.store;
+        pageKind = 'sweep';
+        report = analyzeStore(measured.store);
+        renderReport(report, status);
+        renderDiff(previous ? diffSweeps(previous, { store: measured.store, violations: report.violations }) : null);
         showTab('page');
-        status(`swept ${ws.length} widths — now pick an element in the Element tab${modeNote(mode)}`);
+        status(`swept ${ws.length} widths — now pick an element in the Element tab${modeNote(measured.mode)}`);
     } catch (e) {
         status(`✗ ${explainCdpError(e instanceof Error ? e.message : String(e))}`);
     }
 }
 
-const SEV: Record<string, string> = { error: '#e5484d', warning: '#d9822b', info: '#3b82f6' };
-
-function renderReport(): void {
-    if (!report) return;
-    const s = report.summary;
-    $('hud').innerHTML = '';
-    const badge = el('span', report.pass ? 'pass' : 'fail', report.pass ? 'PASS' : 'FAIL');
-    const counts = el('span', 'counts', ` ${s.errors}E · ${s.warnings}W · ${s.info}I · ${report.total} checks @ [${report.widths.join(', ')}]px`);
-    $('hud').append(badge, counts);
-    if (report.scores) {
-        const score = el('span', 'score', ` · score ${report.scores.average.overall.toFixed(2)}`);
-        score.title = Object.entries(report.scores.average)
-            .filter(([k]) => k !== 'overall')
-            .map(([k, v]) => `${k}: ${(v as number).toFixed(2)}`)
-            .join('\n');
-        $('hud').append(score);
-    }
-
-    const list = $('violations');
-    list.innerHTML = '';
-    const byRule = new Map<string, Violation[]>();
-    for (const v of report.violations) (byRule.get(v.rule) ?? byRule.set(v.rule, []).get(v.rule)!).push(v);
-    for (const [rule, violations] of byRule) {
-        const details = document.createElement('details');
-        details.open = true;
-        const summary = document.createElement('summary');
-        summary.textContent = `${rule} (${violations.length})`;
-        details.append(summary);
-        for (const v of violations.slice(0, 50)) {
-            const row = el('div', 'violation');
-            row.title = 'click: flash the element on the page';
-            const dot = el('span', 'dot', '');
-            dot.style.background = SEV[v.severity ?? 'error'];
-            const target = el('code', '', v.element ?? v.elements?.join(' + ') ?? '?');
-            const toElements = el('a', 'jump', '⧉');
-            toElements.title = 'open in the Elements panel';
-            toElements.addEventListener('click', (e) => {
-                e.stopPropagation();
-                openInElements(v.element);
-            });
-            row.append(dot, target, document.createTextNode(` @${v.width}px — ${v.detail} `), toElements);
-            if (v.owner) row.append(el('div', 'owner', `↳ ${v.owner.construct}${v.owner.source ? ` at ${v.owner.source}` : ''}`));
-            row.addEventListener('click', () => flashOnPage(v.element, v.rule));
-            details.append(row);
-        }
-        list.append(details);
-    }
-    if (report.violations.length === 0) list.append(el('div', 'clean', 'No violations.'));
-}
-
-function renderDiff(diff: SweepDiff | null): void {
-    const box = $('diff');
-    box.innerHTML = '';
-    if (!diff) return;
-    if (diff.changes.length === 0 && diff.appeared.length === 0 && diff.resolved.length === 0) {
-        box.append(el('div', 'hint', 'diff vs previous sweep: nothing changed'));
-        return;
-    }
-    box.append(el('h2', '', 'Changed since the previous sweep'));
-    for (const key of diff.resolved) box.append(el('div', 'diff-resolved', `✓ resolved: ${key.replaceAll('|', ' · ')}`));
-    for (const key of diff.appeared) box.append(el('div', 'diff-appeared', `✗ appeared: ${key.replaceAll('|', ' · ')}`));
-    for (const c of diff.changes.slice(0, 40)) {
-        const elName = c.index > 0 ? `${c.selector}[${c.index}]` : c.selector;
-        box.append(el('div', 'diff-change', `${elName} · ${c.prop} @${c.width}px: ${fmt(c.before)} → ${fmt(c.after)}`));
-    }
-    if (diff.changes.length > 40) box.append(el('div', 'hint', `… and ${diff.changes.length - 40} more value changes`));
-}
-
-function openInElements(element: string | undefined): void {
-    if (!element) return;
-    const selector = element.replace(/\[\d+\]$/, '');
-    const index = Number(/\[(\d+)\]$/.exec(element)?.[1] ?? 0);
-    void evalInPage(`inspect(document.querySelectorAll(${JSON.stringify(selector)})[${index}])`).catch(() => {});
-}
-
-function flashOnPage(element: string | undefined, rule: string): void {
-    if (!element) return;
-    const selector = element.replace(/\[\d+\]$/, '');
-    const index = Number(/\[(\d+)\]$/.exec(element)?.[1] ?? 0);
-    void evalInPage<boolean>(buildHighlightExpression(selector, index, `${rule} · ${element}`))
-        .then((found) => {
-            if (!found) status(`✗ ${element} not found on the CURRENT page (measured on a previous state?)`);
-        })
-        .catch(() => {});
-}
-
 // ─── element f(width) — the inspector ───────────────────────────────────
 
 async function pickOnPage(): Promise<void> {
-    await evalInPage(PICKER_INSTALL_EXPRESSION);
-    status('🖱 click an element ON THE PAGE to measure it (Esc cancels)…');
-    const deadline = Date.now() + 60_000;
-    for (;;) {
-        await new Promise((r) => setTimeout(r, 250));
-        const pick = await evalInPage<PickState>(PICKER_POLL_EXPRESSION);
-        if (pick.state === 'picked' && pick.selector) {
-            $<HTMLInputElement>('el-selector').value = pick.selector;
-            await inspectElement(pick.selector);
-            return;
-        }
-        if (pick.state === 'cancelled') {
-            status('pick cancelled');
-            return;
-        }
-        if (Date.now() > deadline) {
-            status('pick timed out');
-            return;
-        }
-    }
+    const selector = await exclusive('the picker', () => waitForPick(status));
+    if (!selector) return;
+    $<HTMLInputElement>('el-selector').value = selector;
+    await inspectElement(selector);
 }
 
 async function inspectSelected(): Promise<void> {
     status('reading the selection from the Elements panel…');
-    const selector = await evalInPage<string | null>(SELECTED_ELEMENT_EXPRESSION);
-    if (!selector) {
-        status('✗ nothing selected — click an element in the Elements panel first');
+    const selected = await evalInPage<SelectedElement>(SELECTED_ELEMENT_EXPRESSION);
+    const problem = selectionProblem(selected);
+    if (problem || !selected.selector) {
+        status(`✗ ${problem}`);
         return;
     }
-    $<HTMLInputElement>('el-selector').value = selector;
-    await inspectElement(selector);
+    $<HTMLInputElement>('el-selector').value = selected.selector;
+    await inspectElement(selected.selector);
 }
 
 async function inspectElement(selector: string): Promise<void> {
@@ -243,6 +186,7 @@ async function inspectElement(selector: string): Promise<void> {
         return;
     }
     const ws = widths();
+    if (!ws) return;
     const extraProps = parsePropList($<HTMLInputElement>('el-props').value);
     status(`measuring ${selector} at ${ws.join(', ')}px…`);
     try {
@@ -250,10 +194,16 @@ async function inspectElement(selector: string): Promise<void> {
         // Component mode: resize THIS element instead of the window — needs
         // only the eval seam, so it works where the debugger cannot attach.
         const asComponent = $<HTMLInputElement>('el-harness').checked;
-        const inspection = asComponent
-            ? { ...(await harnessSweep(evalInPage, selector, cfg)), mode: 'cdp' as const }
-            : await measure(cfg, () => status('debugger blocked by another extension — iframe emulation (fresh same-origin load)…'));
-        renderElementProps(selector, inspection.store, inspection.extra);
+        const inspection = await exclusive(`measuring ${selector}`, async () =>
+            asComponent
+                ? { ...(await harnessSweep(evalInPage, selector, cfg)), mode: 'cdp' as const }
+                : await measure(cfg, () => status('debugger blocked by another extension — iframe emulation (fresh same-origin load)…')),
+        );
+        if (!inspection) return;
+        renderElementProps($('el-cards'), selector, inspection, (pin) => {
+            void addPin(pin);
+            status(`pinned ${pin.selector} · ${pin.prop} — see the Contract tab`);
+        });
         showTab('element');
         status(
             asComponent
@@ -265,41 +215,12 @@ async function inspectElement(selector: string): Promise<void> {
     }
 }
 
-function renderElementProps(selector: string, store: SnapshotStore, extra: Map<string, Map<number, string>>): void {
-    const grid = $('el-cards');
-    grid.innerHTML = '';
-    let rendered = 0;
-
-    for (const prop of MEASURABLE) {
-        const curve = curveOf(store, selector, prop);
-        if (curve.size === 0) continue;
-        rendered++;
-        grid.append(
-            curveCard(prop, curve, () => {
-                void addPin({ selector, prop, curve: [...curve.entries()] });
-                status(`pinned ${selector} · ${prop} — see the Contract tab`);
-            }),
-        );
-    }
-
-    for (const [prop, values] of extra) {
-        if (values.size === 0) continue;
-        rendered++;
-        const track = toTrack(values);
-        grid.append(track.kind === 'curve' ? curveCard(prop, track.curve) : discreteCard(prop, track.values));
-    }
-
-    if (rendered === 0) {
-        grid.append(el('div', 'hint', `nothing measured for "${selector}" — does it match an element?`));
-    }
-}
-
-// ─── contract recorder (pins persist per origin) ────────────────────────
+// ─── contract recorder (pins persist per page) ──────────────────────────
 
 async function addPin(pin: RecordedBaseline): Promise<void> {
     baselines.push(pin);
     renderRecorder();
-    if (origin) await savePins(origin, baselines);
+    if (pageKey) await savePins(pageKey, baselines);
 }
 
 function renderRecorder(): void {
@@ -311,7 +232,7 @@ function renderRecorder(): void {
         del.addEventListener('click', () => {
             baselines.splice(i, 1);
             renderRecorder();
-            if (origin) void savePins(origin, baselines);
+            if (pageKey) void savePins(pageKey, baselines);
         });
         row.append(del);
         pinned.append(row);
@@ -319,9 +240,12 @@ function renderRecorder(): void {
 }
 
 function exportContract(): void {
+    const swept = pageKind === 'sweep' && pageStore ? pageStore.widths : undefined;
+    const configured = swept ? [] : widths();
+    if (!configured) return;
     const contract = buildRecordedContract({
-        name: origin ? new URL(origin).hostname : 'recorded',
-        widths: pageStore?.widths.length ? pageStore.widths : widths(),
+        name: contractName(pageKey),
+        widths: contractWidths({ pins: baselines, ...(swept ? { swept } : {}), configured }),
         touchMin: $<HTMLInputElement>('rec-touch').checked ? Number($<HTMLInputElement>('rec-touch-min').value) || 24 : undefined,
         ...(pageStore ? { present: presentSelectors(pageStore) } : {}),
         baselines,
@@ -344,7 +268,8 @@ async function setLive(on: boolean): Promise<void> {
     watchTimer = setInterval(() => {
         void evalInPage<boolean>(WATCH_POLL_EXPRESSION)
             .then((dirty) => {
-                if (!dirty) return;
+                // a change during our own measurement is our own (emulated widths, the picker)
+                if (!dirty || ops.busy) return;
                 clearTimeout(recheckTimer);
                 recheckTimer = setTimeout(() => void quickCheck(true).catch(() => {}), 400);
             })
@@ -363,14 +288,24 @@ async function mountOverlay(): Promise<void> {
 
 // ─── boot ───────────────────────────────────────────────────────────────
 
-async function refreshOrigin(): Promise<void> {
-    origin = await evalInPage<string>('location.origin').catch(() => '');
-    baselines = origin ? await loadPins(origin) : [];
+/** Load the pins of the page now inspected; a slower, older call loses. */
+async function refreshPage(): Promise<void> {
+    const generation = ++pageGeneration;
+    stopPins?.();
+    stopPins = null;
+    const loc = await evalInPage<PageLocation>(PAGE_LOCATION_EXPRESSION).catch(() => null);
+    const key = loc ? pageKeyOf(loc) : '';
+    const pins = key ? await loadPins(key) : [];
+    if (generation !== pageGeneration) return;
+    pageKey = key;
+    baselines = pins;
     renderRecorder();
-    if (origin) onPinsChanged(origin, (pins) => {
-        baselines = pins;
-        renderRecorder();
-    });
+    if (key) {
+        stopPins = onPinsChanged(key, (next) => {
+            baselines = next;
+            renderRecorder();
+        });
+    }
 }
 
 async function init(): Promise<void> {
@@ -379,7 +314,7 @@ async function init(): Promise<void> {
     $<HTMLInputElement>('el-props').value = settings.extraProps;
     $<HTMLInputElement>('rec-touch-min').value = settings.touchMin;
     $<HTMLInputElement>('live').checked = settings.live;
-    await refreshOrigin();
+    await refreshPage();
     if (settings.live) void setLive(true);
 
     $<HTMLInputElement>('widths').addEventListener('change', (e) => void saveSettings({ widths: (e.target as HTMLInputElement).value }));
@@ -406,24 +341,33 @@ $('el-go').addEventListener('click', () => void inspectElement($<HTMLInputElemen
 $<HTMLInputElement>('el-selector').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') void inspectElement($<HTMLInputElement>('el-selector').value);
 });
-$('export').addEventListener('click', exportContract);
+$('export').addEventListener('click', () => {
+    try {
+        exportContract();
+    } catch (e) {
+        status(`✗ ${e instanceof Error ? e.message : String(e)}`);
+    }
+});
 $('copy').addEventListener('click', () => {
     const text = $('contract-out').textContent ?? '';
     if (text) void navigator.clipboard.writeText(text).then(() => status('contract JSON copied'));
 });
 
 // A navigation/reload invalidates every measurement: clear the panel so it
-// never shows verdicts about a page that no longer exists. Pins reload for
-// the (possibly new) origin; the mutation watcher re-installs if live.
+// never shows verdicts about a page that no longer exists, and mark whatever
+// is in flight stale. Pins reload for the (possibly new) page; the mutation
+// watcher re-installs if live.
 chrome.devtools.network.onNavigated.addListener((url) => {
+    ops.navigated();
     pageStore = null;
+    pageKind = null;
     report = null;
     previous = null;
     $('hud').innerHTML = '';
     $('violations').innerHTML = '';
     $('diff').innerHTML = '';
     $('el-cards').innerHTML = '';
-    void refreshOrigin();
+    void refreshPage();
     if ($<HTMLInputElement>('live').checked) void setLive(true);
     status(`page navigated (${url}) — previous measurements cleared, sweep again`);
 });

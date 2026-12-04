@@ -7,11 +7,24 @@
  */
 
 import { makeCdpClient, cdpSweep, iframeSweep, type TabCdp, type MeasureConfig, type ElementInspection } from './engine.js';
+import { CLIENT_PORT_PREFIX } from './debug-session.js';
+
+/**
+ * What a failed inspectedWindow.eval says. A page exception carries what
+ * the page threw in `value`; a DevTools-side error carries a description
+ * with `%s` placeholders filled from `details`.
+ */
+export function evalErrorMessage(err: chrome.devtools.inspectedWindow.EvaluationExceptionInfo): string {
+    if (err.isException) return err.value || 'the inspected page threw an exception';
+    const details = [...(err.details ?? [])];
+    const description = (err.description ?? '').replace(/%s/g, () => String(details.shift() ?? ''));
+    return description || 'eval failed';
+}
 
 export function evalInPage<T>(expression: string): Promise<T> {
     return new Promise((resolve, reject) => {
         chrome.devtools.inspectedWindow.eval(expression, (result, err) => {
-            if (err) reject(new Error(err.description ?? 'eval failed'));
+            if (err) reject(new Error(evalErrorMessage(err)));
             else resolve(result as T);
         });
     });
@@ -22,10 +35,28 @@ const messenger = {
         chrome.runtime.sendMessage(msg) as Promise<{ ok?: boolean; result?: unknown; error?: string }>,
 };
 
+/** This devtools page, as the background knows it. */
+const clientId = crypto.randomUUID();
+let port: chrome.runtime.Port | null = null;
+
+/**
+ * Hold a port to the background while measuring: if DevTools closes
+ * mid-sweep, the port drops and the background releases the debugger this
+ * page held. Re-opened after the service worker restarts.
+ */
+function ensurePort(): void {
+    if (port) return;
+    port = chrome.runtime.connect({ name: `${CLIENT_PORT_PREFIX}${clientId}` });
+    port.onDisconnect.addListener(() => {
+        port = null;
+    });
+}
+
 let cdp: TabCdp | null = null;
 
 async function withCdp<T>(work: (client: TabCdp) => Promise<T>): Promise<T> {
-    cdp ??= makeCdpClient(messenger, chrome.devtools.inspectedWindow.tabId);
+    ensurePort();
+    cdp ??= makeCdpClient(messenger, chrome.devtools.inspectedWindow.tabId, clientId);
     const pageUrl = await evalInPage<string>('location.href').catch(() => undefined);
     await cdp.attach(pageUrl);
     try {
@@ -57,3 +88,12 @@ export async function measure(cfg: MeasureConfig, onFallback?: () => void): Prom
 
 export const modeNote = (mode: 'cdp' | 'iframe'): string =>
     mode === 'iframe' ? ' · measured via iframe emulation (fresh load — another extension blocks the debugger here)' : '';
+
+/** Why a selection cannot be measured, or null when it can. */
+export function selectionProblem(selected: { selector: string | null; inFrame: boolean }): string | null {
+    if (!selected.selector) return 'nothing selected — click an element in the Elements panel first';
+    if (selected.inFrame) {
+        return 'the selection is inside a frame — r$ measures the top document only; open the frame’s URL in its own tab';
+    }
+    return null;
+}

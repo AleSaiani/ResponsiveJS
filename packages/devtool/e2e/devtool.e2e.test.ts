@@ -8,11 +8,11 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { chromium, type Browser, type Page, type CDPSession } from '@playwright/test';
-import { verifyContract } from '@responsivejs/design';
-import { makeCdpClient, fullSweep, curveOf, cdpSweep, iframeSweep, type Messenger } from '../src/engine.js';
+import { analyzeStore, verifyContract } from '@responsivejs/design';
+import { makeCdpClient, curveOf, cdpSweep, iframeSweep, PAGE_SELECTORS, type Messenger } from '../src/engine.js';
 import { toTrack } from '../src/props.js';
 import { curveToSvg } from '../src/curve-svg.js';
-import { buildRecordedContract, presentSelectors } from '../src/recorder.js';
+import { buildRecordedContract, contractWidths, presentSelectors } from '../src/recorder.js';
 import { buildLandingFixture, type LandingFixture } from '../../runtime/e2e/fixture.js';
 
 let fixture: LandingFixture;
@@ -55,21 +55,19 @@ function cdpMessenger(): Messenger {
 }
 
 describe('the devtool engine over real CDP', () => {
-    it('sweep → curves → recorded contract → verify: the loop closes', async () => {
+    it('page sweep → element curve → recorded contract → verify: the loop closes', async () => {
         const client = makeCdpClient(cdpMessenger(), 1);
         await client.attach();
 
-        const { store, report } = await fullSweep(client, {
-            widths: [400, 900, 1400],
-            selectors: ['main', '.hero h1', '.card', '.cta'],
-        });
-
-        // the sweep really emulated: three widths measured
-        expect(store.widths).toEqual([400, 900, 1400]);
+        // the panel's page report: the landmark set, judged like `rjs analyze`
+        const pageSweep = await cdpSweep(client, { widths: [400, 900, 1400], selectors: PAGE_SELECTORS });
+        expect(pageSweep.store.widths).toEqual([400, 900, 1400]);
+        const report = analyzeStore(pageSweep.store);
         expect(report.total).toBeGreaterThan(0);
 
-        // curve inspector: the hero headline is fluid — measured f(width) grows
-        const curve = curveOf(store, '.hero h1', 'fontSize');
+        // the element inspector: the hero headline is fluid — measured f(width) grows
+        const element = await cdpSweep(client, { widths: [400, 900, 1400], selectors: ['.hero h1'] });
+        const curve = curveOf(element.store, '.hero h1', 'fontSize');
         expect(curve.size).toBe(3);
         const values = [...curve.values()];
         expect(values[2]).toBeGreaterThan(values[0]);
@@ -79,16 +77,21 @@ describe('the devtool engine over real CDP', () => {
         expect(svg.points).toHaveLength(3);
         expect(svg.path).toContain('M ');
 
-        // recorder: pin the curve, build the contract, verify against the sweep
+        // recorder: pin the curve, build the contract the panel would export
+        const pins = [{ selector: '.hero h1', prop: 'fontSize' as const, curve: [...curve.entries()] }];
         const contract = buildRecordedContract({
             name: 'devtool-recorded',
-            widths: store.widths,
+            widths: contractWidths({ pins, swept: pageSweep.store.widths, configured: [] }),
             touchMin: 24,
             // only what the sweep found: a touch rule on an absent element is contract.noTargets
-            present: presentSelectors(store),
-            baselines: [{ selector: '.hero h1', prop: 'fontSize', curve: [...curve.entries()] }],
+            present: presentSelectors(pageSweep.store),
+            baselines: pins,
         });
-        const verdict = verifyContract(contract, store);
+
+        // …and verify it the way `rjs verify` does: measure what the contract names, at its widths
+        const named = [...new Set([...contract.rules.flatMap((r) => (r.args?.selector ? [String(r.args.selector)] : [])), '.hero h1'])];
+        const verifyStore = (await cdpSweep(client, { widths: contract.viewport!.widths!, selectors: [...PAGE_SELECTORS, ...named] })).store;
+        const verdict = verifyContract(contract, verifyStore);
         expect(verdict.pass).toBe(true);
         expect(verdict.baselines?.[0].pass).toBe(true);
 

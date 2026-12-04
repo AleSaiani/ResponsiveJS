@@ -18,16 +18,32 @@ export const SELECTOR_FN = `(el) => {
         }
         return s;
     };
+    // unique in the element's OWN document: $0 may live in a frame
+    const doc = el.ownerDocument || document;
     const path = [];
     let node = el;
     while (node && node.tagName !== 'BODY' && node.tagName !== 'HTML') {
         path.unshift(part(node));
         const joined = path.join(' > ');
-        if (document.querySelectorAll(joined).length === 1) return joined;
+        if (doc.querySelectorAll(joined).length === 1) return joined;
         node = node.parentElement;
     }
     return path.length > 0 ? path.join(' > ') : el.tagName.toLowerCase();
 }`;
 
+/** The devtools selection, and whether it lives outside the inspected document. */
+export interface SelectedElement {
+    selector: string | null;
+    /**
+     * True for an element inside a frame. Every sweep measures the TOP
+     * document, where this selector matches nothing (or something else):
+     * the caller says so instead of measuring.
+     */
+    inFrame: boolean;
+}
+
 /** Expression for inspectedWindow.eval — $0 is the devtools selection. */
-export const SELECTED_ELEMENT_EXPRESSION = `(${SELECTOR_FN})(typeof $0 !== 'undefined' ? $0 : null)`;
+export const SELECTED_ELEMENT_EXPRESSION = `(() => {
+    const el = typeof $0 !== 'undefined' ? $0 : null;
+    return { selector: (${SELECTOR_FN})(el), inFrame: !!el && el.ownerDocument !== document };
+})()`;
