@@ -112,10 +112,33 @@ None of those are visible in a screenshot review. All of them are one exit code 
 | [`@responsivejs/contract`](packages/contract) | The contract DSL: declarative, serializable, JSON-Schema'd. |
 | [`@responsivejs/core`](packages/core) | The shared math: geometry, curves, stats, colour, typography. Pure, zero-dep. |
 | [`@responsivejs/react`](packages/react) · [`/vue`](packages/vue) · [`/angular`](packages/angular) | Lifecycle bindings. The declaration is identical in all three. |
-| [`devtool`](packages/devtool) | Chrome extension: width sweep, per-property `f(width)` inspector, element picker, contract recorder. Loaded unpacked. |
+| [`devtool`](packages/devtool) | **Experimental.** Chrome extension: width sweep, per-property `f(width)` inspector, element picker, contract recorder. Loaded unpacked, not on npm. |
 
 ESM-only · zero runtime dependencies · Node ≥ 22.12 · Playwright and axe-core are optional peers
 of `design`.
+
+## Stability
+
+From 1.0, semver covers:
+
+- **The documented API of the eight npm packages** above (devtool excluded). That includes the
+  `rjs` commands, flags and exit codes.
+- **The contract format**, `"version": 1`, and its
+  [JSON Schema](packages/contract/schema/design-contract.v1.json).
+- **The report and store JSON**, `"formatVersion": 1`. A new optional field or a new constraint is
+  additive and keeps the version. Read reports tolerantly.
+
+Outside semver, free to change in any release:
+
+- the **aesthetic score values** and `calibrate()`. The score is a heuristic: the CLI computes
+  it only with `--score`. A contract's `score` section keeps its stable format, but the numbers
+  it compares against can move in any release, so gate on them knowingly;
+- the **devtool** extension. It is experimental and not published to npm.
+
+One more thing to know when you pin a version: a release may make the oracle *more accurate*,
+and an accurate measurement can fail a page that passed before. For example, contrast is now
+measured through `opacity` and modern color spaces. Such fixes ship as patches, each in the
+changelog with its reason. For a verdict that never moves, pin the exact version in CI.
 
 ## Documentation
 
@@ -162,8 +185,10 @@ contracts; the `rjs` CLI; React / Vue / Angular bindings; the DevTools extension
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Node ^22.22.3, ^24.15 or ≥ 26 and pnpm. `pnpm test` runs 669 unit tests;
-`pnpm test:e2e` runs 32 against real Chromium.
+See [CONTRIBUTING.md](CONTRIBUTING.md). Node ^22.22.3, ^24.15 or ≥ 26 and pnpm. `pnpm test` runs
+the unit suites; `pnpm test:e2e` runs against real Chromium. In CI, the runtime's `css-js` and
+`container` e2e suites also run in Firefox and WebKit (locally: `RJS_E2E_BROWSER`, see
+[AGENTS.md](AGENTS.md)).
 
 ## License
 

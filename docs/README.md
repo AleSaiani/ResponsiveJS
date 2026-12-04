@@ -15,11 +15,12 @@ One page per question — start from what you're trying to do.
 | **How do I validate/score a page?** | **[The design guide](guides/validation.md)** — `r$(page)`: measure → model → judge, `analyze()`, contracts, cutting false positives |
 | How do I test all of this? | [Testing responsive behavior](guides/testing.md) — what's unit-testable vs what needs a browser, patterns and traps |
 | How do I wire it into CI? | [CI guide](guides/ci.md) — pipelines, SARIF, baselines strategy |
+| I used a `1.0.0-alpha` | [Migrating to 1.0](guides/migrating-to-1.0.md) — every breaking change since alpha.0, with what to change |
 | What's the exact signature of X? | API reference: [runtime](api/runtime.md) · [design](api/design.md) · [contract](api/contract.md) · [cli](api/cli.md) · [core](api/core.md) · [adapters](api/adapters.md) |
 | How do I use it in React / Vue / Angular? | [Adapters reference](api/adapters.md) — the lifecycle, per framework |
 | I have no build step (CMS, plain HTML) | [`runtime/global`](api/runtime.md#no-build-step) — one `<script>`, `window.r$` |
 | A live page using everything | [Fluid landing example](../examples/landing) — run it, resize it, read its tutorial |
-| The oracle inside DevTools | [The r$ devtool](../packages/devtool) — sweep, curve inspector, score HUD, contract recorder (load unpacked) |
+| The oracle inside DevTools | [The r$ devtool](../packages/devtool) — *experimental*: sweep, curve inspector, score HUD, contract recorder (load unpacked) |
 
 **For AI agents** (compact, exact I/O — different documents on purpose):
 
