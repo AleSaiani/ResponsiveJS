@@ -96,6 +96,7 @@ export async function analyze(opts: AnalyzeOptions): Promise<UnifiedReport> {
         {
             scores: baseline.scores,
             widths: store.widths,
+            axis: baseline.axis,
             url: opts.url,
             measurement: source?.kind ?? 'store',
             a11y: a11yState,

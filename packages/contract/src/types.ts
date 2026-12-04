@@ -3,7 +3,7 @@
  * serialization; every field here must survive JSON round-trips.
  */
 
-import type { Violation } from '@responsivejs/core/types';
+import type { SweepAxis, Violation } from '@responsivejs/core/types';
 import type { ConstraintName } from './registry.js';
 
 /** Inclusive width range in px. Omitted bound = unbounded. */
@@ -149,7 +149,11 @@ export interface BaselineResult {
 }
 
 export interface ContractReport {
+    /** Shape of this report. Bumped only by a breaking change to it. */
+    formatVersion: 1;
     contract: { name?: string; version: 1 };
+    /** The axis the swept widths lie on: `container` for a `container` contract. */
+    axis: SweepAxis;
     /** No error-severity violation. A rule the author wrote without a
      *  severity reports its violations as errors. */
     pass: boolean;

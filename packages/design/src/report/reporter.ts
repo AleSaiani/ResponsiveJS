@@ -13,11 +13,11 @@ function isUnified(report: Report): report is UnifiedReport {
 }
 
 /**
- * " @320,768px" — or nothing: width 0 marks a whole-run violation (nothing
- * matched at ANY width), and "@0px" reads like a measurement that never ran.
+ * " @320,768px", sorted — or nothing: a violation without a width belongs to the
+ * whole run (nothing matched at ANY width), so it carries no "@px".
  */
-export function atWidths(widths: number[]): string {
-    const real = widths.filter((w) => w > 0);
+export function atWidths(widths: (number | undefined)[]): string {
+    const real = widths.filter((w): w is number => w !== undefined).sort((a, b) => a - b);
     return real.length > 0 ? ` @${real.join(',')}px` : '';
 }
 
@@ -64,8 +64,7 @@ export function formatConsole(report: Report): string {
             }
             lines.push(`  ${rule} (${violations.length} across ${byElement.size} element${byElement.size === 1 ? '' : 's'})`);
             for (const [el, vs] of [...byElement].slice(0, 5)) {
-                const widths = [...new Set(vs.map((v) => v.width))].sort((a, b) => a - b);
-                lines.push(`    ${el}${atWidths(widths)} — ${vs[0].detail}`);
+                lines.push(`    ${el}${atWidths([...new Set(vs.map((v) => v.width))])} — ${vs[0].detail}`);
             }
             if (byElement.size > 5) lines.push(`    … and ${byElement.size - 5} more elements`);
         }
@@ -111,7 +110,7 @@ export function formatCompact(report: Report): string {
     }
     if (report.pass) return `r$ PASS (${report.total} checks)`;
     const uniqueRules = [...new Set(report.violations.map(v => v.rule))];
-    const uniqueWidths = [...new Set(report.violations.map(v => v.width))];
+    const uniqueWidths = [...new Set(report.violations.map(v => v.width))].filter((w) => w !== undefined);
     return `r$ FAIL ${report.failed}/${report.total} — rules: ${uniqueRules.join(',')} — widths: ${uniqueWidths.join(',')}`;
 }
 
@@ -216,7 +215,7 @@ export interface SarifOptions {
 }
 
 function sarifResult(ruleId: string, v: Violation, opts: SarifOptions, messagePrefix = ''): unknown {
-    const at = v.width > 0 ? `@${v.width}px: ` : '';
+    const at = v.width !== undefined ? `@${v.width}px: ` : '';
     return {
         ruleId,
         level: SARIF_LEVEL[v.severity ?? 'error'],

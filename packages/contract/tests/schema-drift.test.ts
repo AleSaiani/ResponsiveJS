@@ -21,6 +21,11 @@ describe('JSON Schema', () => {
         expect(branchNames.sort()).toEqual([...CONSTRAINT_NAMES].sort());
     });
 
+    it('a contract cannot sweep two axes: viewport and container exclude each other', () => {
+        const schema = buildJsonSchema() as { not?: { required?: string[] } };
+        expect(schema.not?.required?.sort()).toEqual(['container', 'viewport']);
+    });
+
     it('constraints without required args do not require args', () => {
         const schema = buildJsonSchema() as {
             properties: { rules: { items: { oneOf: { properties: { assert: { const: string } }; required: string[] }[] } } };

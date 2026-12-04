@@ -6,7 +6,7 @@
  * scoring, a11y, analyze) is driver-neutral.
  */
 
-import type { ViewportSnapshot } from '@responsivejs/core/types';
+import type { SweepAxis, ViewportSnapshot } from '@responsivejs/core/types';
 
 /**
  * Evaluated after every resize, after the settle delay: a web font that
@@ -20,6 +20,9 @@ export const FONTS_READY_EXPRESSION =
 export interface MeasurementSource {
     /** 'playwright' | 'cdp' | custom. */
     readonly kind: string;
+
+    /** What `setViewport` resizes. Absent: 'viewport'; a harness source says 'container'. */
+    readonly axis?: SweepAxis;
 
     /** Navigate and wait for load. Absent on in-page/attached sources. */
     open?(url: string): Promise<void>;

@@ -309,6 +309,13 @@ export function validateContract(
 
     if (c.viewport !== undefined) checkSweep(c.viewport, 'viewport', issues);
     if (c.container !== undefined) checkSweep(c.container, 'container', issues);
+    if (c.viewport !== undefined && c.container !== undefined) {
+        issues.push({
+            path: 'container',
+            message: 'a contract sweeps one axis: `viewport` (the page) or `container` (a component harness), not both',
+            suggestion: 'split it into a page contract and a component contract',
+        });
+    }
 
     if (c.selectors !== undefined) {
         if (!isPlainObject(c.selectors)) {

@@ -55,7 +55,7 @@ export function renderReport(report: UnifiedReport, status: (text: string) => vo
                 e.stopPropagation();
                 openInElements(v.element);
             });
-            row.append(dot, target, document.createTextNode(` @${v.width}px — ${v.detail} `), toElements);
+            row.append(dot, target, document.createTextNode(`${v.width !== undefined ? ` @${v.width}px` : ''} — ${v.detail} `), toElements);
             if (v.owner) row.append(el('div', 'owner', `↳ ${v.owner.construct}${v.owner.source ? ` at ${v.owner.source}` : ''}`));
             row.addEventListener('click', () => flashOnPage(v.element, v.rule, status));
             details.append(row);

@@ -29,6 +29,7 @@ export interface HarnessSourceOptions {
 
 export class HarnessSource implements MeasurementSource {
     readonly kind = 'harness';
+    readonly axis = 'container' as const;
     private width = 0;
     private readonly settleMs: number;
 

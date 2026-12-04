@@ -1778,5 +1778,11 @@
     "version",
     "rules"
   ],
+  "not": {
+    "required": [
+      "viewport",
+      "container"
+    ]
+  },
   "additionalProperties": false
 }

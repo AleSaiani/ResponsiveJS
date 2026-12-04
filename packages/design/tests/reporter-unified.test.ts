@@ -82,7 +82,9 @@ describe('unified reporter', () => {
 
     it('contract SARIF uses contract rule ids and carries intent as shortDescription', () => {
         const report: ContractReport = {
+            formatVersion: 1,
             contract: { name: 'home', version: 1 },
+            axis: 'viewport',
             pass: false,
             clean: false,
             total: 3,

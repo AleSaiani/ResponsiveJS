@@ -7,7 +7,7 @@
  * here and nowhere else.
  */
 
-import type { ElementSnapshot, ViewportSnapshot, ChildRelation, SnapshotStore, ProvenanceEntry } from '@responsivejs/core/types';
+import type { ElementSnapshot, ViewportSnapshot, ChildRelation, SnapshotStore, SweepAxis, ProvenanceEntry } from '@responsivejs/core/types';
 import { fromDOMRect, type Rect } from '@responsivejs/core/rect';
 
 export interface RawRect {
@@ -63,6 +63,10 @@ export interface ViewportSnapshotWire {
 }
 
 export interface SerializedStore {
+    /** Shape of this JSON. Absent in stores written before 1.0, which had the same shape. */
+    formatVersion?: 1;
+    /** The axis `widths` lie on. Absent: 'viewport'. */
+    axis?: SweepAxis;
     widths: number[];
     selectors: string[];
     snapshots: [width: number, snapshot: ViewportSnapshotWire][];
@@ -146,6 +150,8 @@ export function toWire(snapshot: ViewportSnapshot): ViewportSnapshotWire {
 /** Serialize a SnapshotStore to a JSON-safe object. */
 export function storeToJSON(store: SnapshotStore): SerializedStore {
     return {
+        formatVersion: 1,
+        ...(store.axis ? { axis: store.axis } : {}),
         widths: [...store.widths],
         selectors: [...store.selectors],
         snapshots: [...store.snapshots].map(([w, snap]) => [w, toWire(snap)]),
@@ -154,7 +160,12 @@ export function storeToJSON(store: SnapshotStore): SerializedStore {
 
 /** Rebuild a SnapshotStore from its serialized form. */
 export function storeFromJSON(json: SerializedStore): SnapshotStore {
+    const version: unknown = json.formatVersion;
+    if (version !== undefined && version !== 1) {
+        throw new Error(`r$: serialized store has formatVersion ${String(version)} — this version of r$ reads formatVersion 1`);
+    }
     return {
+        ...(json.axis ? { axis: json.axis } : {}),
         widths: [...json.widths],
         selectors: [...json.selectors],
         snapshots: new Map(json.snapshots.map(([w, wire]) => [w, fromWire(wire)])),
