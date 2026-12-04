@@ -116,7 +116,9 @@ function ensureObserver(): ResizeObserver | null {
             const tracked = observedElements.get(e.target);
             if (!tracked) continue;
             const width = e.contentBoxSize?.[0]?.inlineSize ?? e.contentRect.width;
-            tracked.signal.set(Math.round(width));
+            // unrounded: @container measures the fractional width, and a
+            // threshold at 400 must see 399.84 as below it, as CSS does
+            tracked.signal.set(width);
             if (tracked.size) {
                 const height = e.contentBoxSize?.[0]?.blockSize ?? e.contentRect.height ?? 0;
                 tracked.size.set({ width: Math.round(width), height: Math.round(height) });
@@ -147,7 +149,7 @@ function acquireEntry(el: Element): ContainerEntry {
     let entry = observedElements.get(el);
     if (!entry) {
         const initial = contentBox(el);
-        entry = { signal: state(Math.round(initial.width)), size: null, refs: 0 };
+        entry = { signal: state(initial.width), size: null, refs: 0 };
         const armed = sharedObserver !== null;
         observedElements.set(el, entry);
         const observer = ensureObserver(); // a fresh observer observes every entry, this one included

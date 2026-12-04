@@ -184,7 +184,10 @@ export function normalizeDeclaration(decl: string, env: CssEnv): Normalized {
 interface CssBlock {
     query: 'none' | 'media' | 'container';
     min?: number;
+    /** inclusive upper bound: `(max-width: Npx)` */
     max?: number;
+    /** exclusive upper bound: `(width < Npx)` */
+    below?: number;
     decls: Map<string, string>;
 }
 
@@ -206,10 +209,12 @@ export function parseEmitted(css: string, selector: string): CssBlock[] {
     const bare = css.replace(atRe, (_, kind: string, cond: string, body: string) => {
         const min = cond.match(/min-width:\s*([\d.]+)px/);
         const max = cond.match(/max-width:\s*([\d.]+)px/);
+        const below = cond.match(/width\s*<\s*([\d.]+)px/);
         blocks.push({
             query: kind as 'media' | 'container',
             min: min ? parseFloat(min[1]) : undefined,
             max: max ? parseFloat(max[1]) : undefined,
+            below: below ? parseFloat(below[1]) : undefined,
             decls: declsOf(body),
         });
         return '';
@@ -227,7 +232,11 @@ export function cascade(blocks: CssBlock[], prop: string, env: CssEnv): string |
     let value: string | undefined;
     for (const b of blocks) {
         const w = b.query === 'container' ? env.cqi : env.vw;
-        if (b.query !== 'none' && ((b.min !== undefined && w < b.min) || (b.max !== undefined && w > b.max))) continue;
+        if (
+            b.query !== 'none' &&
+            ((b.min !== undefined && w < b.min) || (b.max !== undefined && w > b.max) || (b.below !== undefined && w >= b.below))
+        )
+            continue;
         const v = b.decls.get(prop);
         if (v !== undefined) value = v;
     }

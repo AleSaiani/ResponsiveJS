@@ -30,9 +30,31 @@ export const UNITLESS = new Set([
     'column-count',
     'orphans',
     'widows',
+    // grid lines: `2px` is not a line number, the declaration would be dropped
+    'grid-row',
+    'grid-row-start',
+    'grid-row-end',
+    'grid-column',
+    'grid-column-start',
+    'grid-column-end',
+    'grid-area',
+    // counts
+    'animation-iteration-count',
+    '-webkit-line-clamp',
+    'line-clamp',
+    // a number of spaces (a length is valid too, and means something else)
+    'tab-size',
+    // SVG presentation numbers
+    'fill-opacity',
+    'stroke-opacity',
+    'flood-opacity',
+    'stop-opacity',
+    'stroke-miterlimit',
 ]);
 
 export function toKebab(prop: string): string {
+    // custom properties are case-sensitive: --gapSize is not --gap-size
+    if (prop.startsWith('--')) return prop;
     return prop.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
 }
 
@@ -67,8 +89,11 @@ export function emitCSS(selector: string, map: StyleMap): EmitResult {
     const cfg = configState.get();
     const d = domain();
     const base: string[] = [];
-    // key = `${query}|${min ?? ''}|${max ?? ''}` — grouped blocks, sorted by min.
-    const media = new Map<string, { query: '@media' | '@container'; min?: number; max?: number; decls: string[] }>();
+    // key = `${query}|${min ?? ''}|${max ?? ''}|${below ?? ''}` — grouped blocks, sorted by min.
+    const media = new Map<
+        string,
+        { query: '@media' | '@container'; min?: number; max?: number; below?: number; decls: string[] }
+    >();
     const dynamicRest: StyleMap = {};
 
     for (const [prop, value] of Object.entries(map)) {
@@ -105,10 +130,10 @@ export function emitCSS(selector: string, map: StyleMap): EmitResult {
         }
         for (const block of emission.mediaBlocks ?? []) {
             const query = block.container ? '@container' : '@media';
-            const key = `${query}|${block.min ?? ''}|${block.max ?? ''}`;
+            const key = `${query}|${block.min ?? ''}|${block.max ?? ''}|${block.below ?? ''}`;
             let entry = media.get(key);
             if (!entry) {
-                entry = { query, min: block.min, max: block.max, decls: [] };
+                entry = { query, min: block.min, max: block.max, below: block.below, decls: [] };
                 media.set(key, entry);
             }
             entry.decls.push(`${kebab}: ${block.declaration};`);
@@ -120,15 +145,21 @@ export function emitCSS(selector: string, map: StyleMap): EmitResult {
         parts.push(`${selector} {\n    ${base.join('\n    ')}\n}`);
     }
     const sortedMedia = [...media.values()].sort((a, b) => (a.min ?? 0) - (b.min ?? 0));
-    for (const { query, min, max, decls } of sortedMedia) {
+    for (const { query, min, max, below, decls } of sortedMedia) {
         const conditions = [
             min !== undefined ? `(min-width: ${min}px)` : null,
             max !== undefined ? `(max-width: ${max}px)` : null,
+            // range syntax: the only way to say "strictly below" — max-width: N-1px
+            // leaves (N-1, N) to neither branch, and container widths are fractional
+            below !== undefined ? `(width < ${below}px)` : null,
         ].filter(Boolean);
         parts.push(`${query} ${conditions.join(' and ')} {\n    ${selector} {\n        ${decls.join('\n        ')}\n    }\n}`);
     }
 
-    return { css: parts.join('\n'), dynamicRest };
+    // Servers inline this into <style>, which only `</` can close: `<\/` is the
+    // same CSS (`\/` escapes `/`), so a value drawn from data cannot end the
+    // sheet and open a <script>. A bare `<` (range syntax) is left alone.
+    return { css: parts.join('\n').replace(/<\//g, '<\\/'), dynamicRest };
 }
 
 // ─── injection ──────────────────────────────────────────────────────────
