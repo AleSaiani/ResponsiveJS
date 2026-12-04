@@ -116,6 +116,34 @@ describe('container-type ownership', () => {
         c.dispose();
         expect(parent.style.containerType).toBe('size');
     });
+
+    it('a container-type from a STYLESHEET is the user’s too: no inline override', () => {
+        const sheet = document.createElement('style');
+        sheet.textContent = '.wrap { container-type: size; }';
+        document.head.appendChild(sheet);
+        const parent = el('wrap');
+        const inner = el('inner', parent);
+        const h = r$.dynamic(inner, { width: fluid(10, 20, { container: true, from: 200, to: 900, curve: 'exponential' }) });
+        expect(getComputedStyle(parent).containerType).toBe('size');
+        expect(parent.style.containerType).toBe(''); // inline-size inline would downgrade `size`
+        h.dispose();
+        sheet.remove();
+    });
+});
+
+describe('observe() — the static half follows configure()', () => {
+    it('re-emits its stylesheet with the new breakpoints', async () => {
+        el('x');
+        const h = r$.observe('.x', { fontSize: fluid(10, 20) });
+        const sheet = () =>
+            [...document.head.querySelectorAll('style[data-responsivejs]')].map((s) => s.textContent).join('');
+        const before = sheet();
+        configure({ breakpoints: [320, 960] }); // same min, new max → new slope
+        await Promise.resolve();
+        expect(sheet()).not.toBe(before);
+        expect(sheet()).toContain('clamp(10px, calc(5px + 1.5625vw), 20px)');
+        h.dispose();
+    });
 });
 
 describe('sync/ratio/tokens restore what they overrode', () => {
@@ -152,5 +180,101 @@ describe('sync/ratio/tokens restore what they overrode', () => {
         expect(document.documentElement.style.getPropertyValue('--font-hero')).toBe('24px');
         h.dispose();
         expect(document.documentElement.style.getPropertyValue('--font-hero')).toBe('13px');
+    });
+});
+
+describe('A4 — a property the stylesheet takes over loses its stale inline value', () => {
+    it('update(): dynamic → static hands the property back to the CSS', () => {
+        const t = el('x');
+        const h = r$('.x', { fontSize: fluid(10, 20, { curve: 'ease-in' }) }); // eased ⇒ JS-driven
+        r$.flush();
+        expect(t.style.getPropertyValue('font-size')).toBe('10px');
+        h.update({ fontSize: fluid(10, 20) }); // linear ⇒ static clamp()
+        r$.flush();
+        expect(h.css).toContain('clamp(10px');
+        expect(t.style.getPropertyValue('font-size')).toBe(''); // an inline value would beat the clamp
+        h.dispose();
+    });
+
+    it('a config change that turns a value static releases its inline value', async () => {
+        configure({ defaultUnit: 'em' }); // em cannot be a clamp ⇒ JS-driven
+        const t = el('x');
+        const h = r$('.x', { fontSize: fluid(1, 2) });
+        r$.flush();
+        expect(t.style.getPropertyValue('font-size')).toBe('1em');
+        configure({ defaultUnit: 'px' }); // now a static clamp
+        await Promise.resolve();
+        r$.flush();
+        expect(h.css).toContain('clamp(1px');
+        expect(t.style.getPropertyValue('font-size')).toBe('');
+        h.dispose();
+    });
+
+    it('turning useMediaQueries on later moves the value to the stylesheet', async () => {
+        configure({ useMediaQueries: false });
+        const t = el('x');
+        const h = r$('.x', { fontSize: fluid(10, 20) });
+        r$.flush();
+        expect(h.css).toBe('');
+        expect(t.style.getPropertyValue('font-size')).toBe('10px');
+        configure({ useMediaQueries: true });
+        await Promise.resolve();
+        r$.flush();
+        expect(h.css).toContain('clamp(10px');
+        expect(t.style.getPropertyValue('font-size')).toBe('');
+        h.dispose();
+    });
+
+    it('tokens: a variable that turns static is removed from :root inline style', async () => {
+        configure({ defaultUnit: 'em' });
+        const h = tokens({ '--t': fluid(1, 2) });
+        expect(h.dynamic).toEqual(['--t']);
+        expect(document.documentElement.style.getPropertyValue('--t')).toBe('1em');
+        configure({ defaultUnit: 'px' });
+        await Promise.resolve();
+        expect(h.dynamic).toEqual([]);
+        expect(document.documentElement.style.getPropertyValue('--t')).toBe('');
+        h.dispose();
+    });
+});
+
+describe('A5 — two handles on one property, disposed in any order', () => {
+    it('disposing the EARLIER handle keeps the later one and the original returns at the end', () => {
+        const t = el('x');
+        t.style.setProperty('width', '5px');
+        const a = r$.dynamic(t, { width: fluid(10, 20) });
+        const b = r$.dynamic(t, { width: fluid(100, 200) });
+        r$.flush();
+        expect(t.style.getPropertyValue('width')).toBe('100px'); // the later handle wins
+        a.dispose();
+        r$.flush();
+        expect(t.style.getPropertyValue('width')).toBe('100px'); // b's value survives
+        b.dispose();
+        expect(t.style.getPropertyValue('width')).toBe('5px'); // the original, not a's 10px
+    });
+
+    it('disposing the LATER handle hands the property back to the earlier one', () => {
+        const t = el('x');
+        const a = r$.dynamic(t, { width: fluid(10, 20) });
+        const b = r$.dynamic(t, { width: fluid(100, 200) });
+        r$.flush();
+        b.dispose();
+        r$.flush();
+        expect(t.style.getPropertyValue('width')).toBe('10px'); // a's value, live
+        a.dispose();
+        expect(t.style.getPropertyValue('width')).toBe('');
+    });
+
+    it('the earlier handle keeps tracking the width after the later one is gone', async () => {
+        const t = el('x');
+        const a = r$.dynamic(t, { width: fluid(10, 20) });
+        const b = r$.dynamic(t, { width: fluid(100, 200) });
+        r$.flush();
+        b.dispose();
+        setWidth(1920);
+        await Promise.resolve();
+        r$.flush();
+        expect(t.style.getPropertyValue('width')).toBe('20px');
+        a.dispose();
     });
 });

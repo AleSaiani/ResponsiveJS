@@ -62,6 +62,14 @@ describe('unit handling', () => {
         expect(v.resolve(1120)).toBe('blur(5px)');
     });
 
+    it('a zero takes the unit of the non-zero side, whatever unit the zero spells', () => {
+        // 0px is 0rem: the curve lives in the non-zero side's unit at every width
+        const v = fluid('translateX(0px)', 'translateX(2rem)');
+        expect(v.resolve(1920)).toBe('translateX(2rem)');
+        expect(v.resolve(1120)).toBe('translateX(1rem)');
+        expect(fluid('translateX(2rem)', 'translateX(0px)').resolve(1920)).toBe('translateX(0rem)');
+    });
+
     it('rejects genuinely different units', () => {
         expect(() => fluid('rotate(10deg)', 'rotate(1rad)')).toThrow(/unit 'deg' vs 'rad'/);
     });

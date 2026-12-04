@@ -8,7 +8,7 @@
  */
 
 import { applyResponsive, type ResponsiveHandle } from './apply.js';
-import { fluid, custom, isResponsiveValue, withUnit, type StyleMap, type ResponsiveValue } from './value.js';
+import { fluid, custom, isResponsiveValue, resolvePart, withUnit, type StyleMap, type ResponsiveValue } from './value.js';
 import { space } from './layout.js';
 
 /** A literal suffix that is JUST a CSS unit is the value's unit, not a string
@@ -104,8 +104,9 @@ function parseTemplateValue(raw: string, values: unknown[]): StyleMap[string] {
 
     // Genuinely mixed content (`${a} solid ${b}`): a composed string, JS-driven
     // by nature — CSS has no way to express it.
+    // A part with its own unit keeps it (`${fluid(1, 2, 'rem')} solid` → `1.5rem solid`).
     return custom((width) =>
-        parts.map((p) => (typeof p === 'string' ? p : p.resolve(width))).join(''),
+        parts.map((p) => (typeof p === 'string' ? p : resolvePart(p, width))).join(''),
     );
 }
 

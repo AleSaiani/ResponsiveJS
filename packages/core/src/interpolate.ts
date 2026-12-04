@@ -132,11 +132,12 @@ export function stepped(values: number[], breakpoints: number[]): WidthFn {
     if (values.length !== breakpoints.length) {
         throw new Error(`stepped(): ${values.length} values for ${breakpoints.length} breakpoints — counts must match`);
     }
-    const bps = [...breakpoints].sort((a, b) => a - b);
+    // Sort the PAIRS: sorting the breakpoints alone would re-pair the values.
+    const steps = breakpoints.map((bp, i) => [bp, values[i]] as const).sort((a, b) => a[0] - b[0]);
     return (width) => {
-        let value = values[0];
-        for (let i = 0; i < bps.length; i++) {
-            if (width >= bps[i]) value = values[i];
+        let value = steps[0][1];
+        for (const [bp, v] of steps) {
+            if (width >= bp) value = v;
             else break;
         }
         return value;

@@ -14,8 +14,9 @@ import { effect, type Disposer } from './signals.js';
 import { viewportWidth, containerWidth } from './viewport.js';
 import { configState } from './config.js';
 import { isResponsiveValue, type StyleMap, type StyleValue } from './value.js';
-import { emitCSS, injectStyle, removeStyle, toKebab, declarationValue } from './static.js';
+import { emitCSS, injectStyle, removeStyle, toKebab, resolveDeclaration } from './static.js';
 import { registerProvenance, describeMap } from './provenance.js';
+import { inlineOwner, writeInline, releaseInline } from './inline.js';
 
 export interface ResponsiveHandle {
     readonly elements: readonly HTMLElement[];
@@ -30,45 +31,19 @@ export interface ResponsiveHandle {
     dispose(): void;
 }
 
-// ─── write scheduler (rAF-coalesced) ────────────────────────────────────
-
-const writeQueue = new Map<HTMLElement, Map<string, string>>();
-let writeScheduled = false;
-
-const schedule: (cb: () => void) => void =
-    typeof requestAnimationFrame === 'function'
-        ? (cb) => requestAnimationFrame(() => cb())
-        : (cb) => queueMicrotask(cb);
-
-function enqueueWrite(el: HTMLElement, kebabProp: string, value: string): void {
-    let props = writeQueue.get(el);
-    if (!props) {
-        props = new Map();
-        writeQueue.set(el, props);
-    }
-    props.set(kebabProp, value);
-    if (!writeScheduled) {
-        writeScheduled = true;
-        schedule(() => {
-            if (writeScheduled) flush();
-        });
-    }
-}
-
-/** Synchronously drain the pending style writes (tests and imperative code). */
-export function flush(): void {
-    writeScheduled = false;
-    for (const [el, props] of writeQueue) {
-        for (const [prop, value] of props) {
-            el.style.setProperty(prop, value);
-        }
-    }
-    writeQueue.clear();
-}
+// The rAF-coalesced write queue lives with the ownership registry (inline.ts).
+export { flush } from './inline.js';
 
 // ─── shared container-type ownership (refcounted) ───────────────────────
 
 const containerTypeRefs = new WeakMap<HTMLElement, number>();
+
+/** A container-type the user declared — inline OR in a stylesheet. */
+function userContainerType(el: HTMLElement): boolean {
+    if (el.style.containerType) return true;
+    const computed = typeof getComputedStyle === 'function' ? getComputedStyle(el).containerType : '';
+    return computed !== '' && computed !== 'normal';
+}
 
 /** Set container-type: inline-size unless the user already declared one.
  *  Refcounted across handles; the last release removes OUR declaration. */
@@ -76,8 +51,9 @@ export function acquireContainerType(el: HTMLElement): Disposer {
     const refs = containerTypeRefs.get(el);
     if (refs !== undefined) {
         containerTypeRefs.set(el, refs + 1);
-    } else if (el.style.containerType) {
-        return () => {}; // user-owned — never touch it
+    } else if (userContainerType(el)) {
+        // user-owned (`size` from a stylesheet must not be downgraded) — never touch it
+        return () => {};
     } else {
         el.style.containerType = 'inline-size';
         containerTypeRefs.set(el, 1);
@@ -136,7 +112,6 @@ function assertSourcesResolvable(map: StyleMap): void {
 }
 
 export function applyResponsive(target: Target, map: StyleMap, options: ApplyOptions = {}): ResponsiveHandle {
-    const cfg = configState.get();
     assertSourcesResolvable(map);
     const elements = resolveElements(target);
     // Unique per handle: two r$('.x', …) calls must never share (or clobber)
@@ -147,7 +122,15 @@ export function applyResponsive(target: Target, map: StyleMap, options: ApplyOpt
     let staticCSSText = '';
 
     const splitStatic = (m: StyleMap): StyleMap => {
-        if (!(options.cssFirst ?? cfg.useMediaQueries) || typeof target !== 'string') return m;
+        // read the config NOW: the split re-runs on configure()
+        if (!(options.cssFirst ?? configState.get().useMediaQueries) || typeof target !== 'string') {
+            if (injectedCSS) {
+                removeStyle(styleKey);
+                injectedCSS = false;
+            }
+            staticCSSText = '';
+            return m;
+        }
         const { css, dynamicRest } = emitCSS(target, m);
         staticCSSText = css;
         if (css.length > 0) {
@@ -174,38 +157,44 @@ export function applyResponsive(target: Target, map: StyleMap, options: ApplyOpt
 
     let disposers: Disposer[] = [];
     let paused = false;
-    /** Inline value present BEFORE our first write, per element × property. */
-    const savedInline = new Map<HTMLElement, Map<string, string>>();
+    /** This handle's identity in the shared inline registry (inline.ts). */
+    const owner = inlineOwner(styleKey);
+    /** The properties this handle has written, per element. */
+    const owned = new Map<HTMLElement, Set<string>>();
 
     const applyEntry = (el: HTMLElement, prop: string, value: StyleValue, width: number): void => {
         const kebab = toKebab(prop);
-        let saved = savedInline.get(el);
-        if (!saved) {
-            saved = new Map();
-            savedInline.set(el, saved);
+        let props = owned.get(el);
+        if (!props) {
+            props = new Set();
+            owned.set(el, props);
         }
-        if (!saved.has(kebab)) saved.set(kebab, el.style.getPropertyValue(kebab));
+        props.add(kebab);
 
-        const resolved = isResponsiveValue(value)
-            ? value.resolve(width)
-            : typeof value === 'function'
-              ? value(width)
-              : value;
-        // The value's own unit wins: fluid(1, 2, 'rem') must not write px.
-        const unit = (isResponsiveValue(value) ? value.unit : undefined) ?? configState.get().defaultUnit;
-        enqueueWrite(el, kebab, declarationValue(resolved, kebab, unit));
+        // Same formatting as the static half: the value's own unit wins (also
+        // when nested behind a breakpoint or a transform), unit-less props get none.
+        const resolved = resolveDeclaration(value, kebab, width);
+        writeInline(el, kebab, owner, resolved);
         if (configState.get().debug) {
             console.log(`[r$] ${describeElement(el)} ${kebab} @ ${width}px →`, resolved);
         }
     };
 
-    const restoreProp = (el: HTMLElement, kebab: string): void => {
-        writeQueue.get(el)?.delete(kebab); // cancel our pending write
-        const saved = savedInline.get(el)?.get(kebab);
-        if (saved) el.style.setProperty(kebab, saved);
-        else el.style.removeProperty(kebab);
-        savedInline.get(el)?.delete(kebab);
+    /**
+     * Let go of every property the JS half no longer drives — dropped from the
+     * map, or taken over by the stylesheet (an inline value would beat the CSS).
+     */
+    const releaseAllExcept = (keep: Set<string>): void => {
+        for (const [el, props] of owned) {
+            for (const kebab of [...props]) {
+                if (keep.has(kebab)) continue;
+                releaseInline(el, kebab, owner);
+                props.delete(kebab);
+            }
+            if (props.size === 0) owned.delete(el);
+        }
     };
+    const dynamicKebabs = (): Set<string> => new Set(Object.keys(currentMap).map(toKebab));
 
     const setup = (): void => {
         // Static-only container values still need a real container configured:
@@ -292,6 +281,7 @@ export function applyResponsive(target: Target, map: StyleMap, options: ApplyOpt
         }
         teardown();
         currentMap = splitStatic(fullMap);
+        releaseAllExcept(dynamicKebabs()); // what turned static belongs to the stylesheet now
         setup();
     });
 
@@ -311,15 +301,10 @@ export function applyResponsive(target: Target, map: StyleMap, options: ApplyOpt
                 config: describeMap(next),
             });
             fullMap = next;
-            const nextDynamic = splitStatic(next);
-            // Properties we owned that the new map no longer touches: restore.
-            const nextKebabs = new Set(Object.keys(next).map(toKebab));
-            for (const [el, saved] of savedInline) {
-                for (const kebab of [...saved.keys()]) {
-                    if (!nextKebabs.has(kebab)) restoreProp(el, kebab);
-                }
-            }
-            currentMap = nextDynamic;
+            currentMap = splitStatic(next);
+            // Properties the JS half no longer drives — dropped, or now served
+            // by the stylesheet — go back to whoever held them before us.
+            releaseAllExcept(dynamicKebabs());
             setup();
         },
         pause() {
@@ -336,11 +321,7 @@ export function applyResponsive(target: Target, map: StyleMap, options: ApplyOpt
             configWatcher();
             unregister();
             if (injectedCSS) removeStyle(styleKey);
-            for (const [el, saved] of savedInline) {
-                for (const kebab of [...saved.keys()]) restoreProp(el, kebab);
-                if (writeQueue.get(el)?.size === 0) writeQueue.delete(el);
-            }
-            savedInline.clear();
+            releaseAllExcept(new Set());
         },
     };
 }

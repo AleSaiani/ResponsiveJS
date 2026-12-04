@@ -7,17 +7,40 @@ import { bpWidth } from './config.js';
 import {
     makeValue,
     isResponsiveValue,
+    resolvePart,
     type ResponsiveValue,
     type StyleValue,
     type StaticContext,
     type StaticEmission,
 } from './value.js';
 
-function resolveBranch(v: StyleValue | undefined, width: number): string | number {
-    if (v === undefined) return '';
-    if (isResponsiveValue(v)) return v.resolve(width);
-    if (typeof v === 'function') return v(width);
-    return v;
+/** A branch keeps its own unit (resolvePart); a unit-less one is formatted by the caller. */
+const resolveBranch = (v: StyleValue | undefined, width: number, unit?: string): string | number =>
+    resolvePart(v, width, unit);
+
+/**
+ * The ONE width a conditional is evaluated against — its threshold and its
+ * branches alike. A container branch makes it the container's width, and the
+ * static half then switches with @container instead of @media, so the
+ * selector path and the Element path pick the same branch. Branches that
+ * follow different widths (one container-bound, one viewport-fluid) cannot
+ * agree on a threshold, so they are refused.
+ */
+function drivingContainer(branches: (StyleValue | undefined)[], call: string): boolean {
+    const responsive = branches.filter(isResponsiveValue);
+    const bound = responsive.filter((v) => v.container);
+    if (bound.length > 0 && bound.length < responsive.length) {
+        throw new Error(
+            `r$: ${call} mixes container-bound and viewport-bound branches — a conditional switches on one width. ` +
+                'Bind every responsive branch to the container, or none.',
+        );
+    }
+    return bound.length > 0;
+}
+
+/** Mark static blocks as container queries when the value is container-driven. */
+function scoped(blocks: NonNullable<StaticEmission['mediaBlocks']>, container: boolean): NonNullable<StaticEmission['mediaBlocks']> {
+    return container ? blocks.map((b) => ({ ...b, container: true })) : blocks;
 }
 
 /** Serializable description of a branch value (for provenance meta). */
@@ -62,11 +85,11 @@ export function when(
 
     return makeValue({
         kind: 'conditional',
-        container: cases.some(([, v]) => isResponsiveValue(v) && v.container),
+        container: drivingContainer(cases.map(([, v]) => v), 'when()'),
         meta: { value: 'when' }, // predicates are lambdas — not serializable
-        resolve(width) {
+        resolve(width, unit) {
             for (const [pred, value] of cases) {
-                if (pred(width)) return resolveBranch(value, width);
+                if (pred(width)) return resolveBranch(value, width, unit);
             }
             return '';
         },
@@ -81,9 +104,10 @@ export function whenInRange(
     value: StyleValue,
     otherwise?: StyleValue,
 ): ResponsiveValue {
+    const container = drivingContainer([value, otherwise], 'whenInRange()');
     return makeValue({
         kind: 'conditional',
-        container: [value, otherwise].some((v) => isResponsiveValue(v) && v.container),
+        container,
         meta: {
             value: 'whenInRange',
             min,
@@ -91,14 +115,14 @@ export function whenInRange(
             match: branchMeta(value),
             ...(otherwise !== undefined ? { otherwise: branchMeta(otherwise) } : {}),
         },
-        resolve(width) {
-            return width >= min && width <= max ? resolveBranch(value, width) : resolveBranch(otherwise, width);
+        resolve(width, unit) {
+            return width >= min && width <= max ? resolveBranch(value, width, unit) : resolveBranch(otherwise, width, unit);
         },
         toStatic(ctx): StaticEmission | null {
             const inRange = staticBranch(value, ctx);
             const outside = staticBranch(otherwise, ctx);
             if (inRange === null || (otherwise !== undefined && outside === null)) return null;
-            const blocks: StaticEmission['mediaBlocks'] = [{ min, max, declaration: inRange }];
+            const blocks = scoped([{ min, max, declaration: inRange }], container);
             return outside !== null && otherwise !== undefined
                 ? { declaration: outside, mediaBlocks: blocks }
                 : { mediaBlocks: blocks };
@@ -112,9 +136,10 @@ function switchValue(
     aboveOrEqual: StyleValue | undefined,
     op: 'below' | 'above',
 ): ResponsiveValue {
+    const container = drivingContainer([below, aboveOrEqual], `breakpoint.${op}()`);
     return makeValue({
         kind: 'conditional',
-        container: [below, aboveOrEqual].some((v) => isResponsiveValue(v) && v.container),
+        container,
         meta: {
             value: 'breakpoint',
             op,
@@ -122,10 +147,10 @@ function switchValue(
             match: branchMeta(below),
             ...(aboveOrEqual !== undefined ? { otherwise: branchMeta(aboveOrEqual) } : {}),
         },
-        resolve(width) {
+        resolve(width, unit) {
             const w = bpWidth(threshold);
             const matches = op === 'below' ? width < w : width >= w;
-            return matches ? resolveBranch(below, width) : resolveBranch(aboveOrEqual, width);
+            return matches ? resolveBranch(below, width, unit) : resolveBranch(aboveOrEqual, width, unit);
         },
         toStatic(ctx): StaticEmission | null {
             const w = bpWidth(threshold);
@@ -137,16 +162,16 @@ function switchValue(
                 if (other === null || aboveOrEqual === undefined) {
                     // No fallback ⇒ the value must NOT leak above the threshold:
                     // emit it max-width-guarded instead of as a global declaration.
-                    return { mediaBlocks: [{ max: w - 1, declaration: matched }] };
+                    return { mediaBlocks: scoped([{ max: w - 1, declaration: matched }], container) };
                 }
                 return {
                     declaration: matched,
-                    mediaBlocks: [{ min: w, declaration: other }],
+                    mediaBlocks: scoped([{ min: w, declaration: other }], container),
                 };
             }
             return {
                 declaration: other ?? '',
-                mediaBlocks: [{ min: w, declaration: matched }],
+                mediaBlocks: scoped([{ min: w, declaration: matched }], container),
             };
         },
     });
@@ -165,9 +190,10 @@ export const breakpoint = {
 
     /** Value when lo <= width < hi, else the fallback. */
     between(lo: string | number, hi: string | number, value: StyleValue, otherwise?: StyleValue): ResponsiveValue {
+        const container = drivingContainer([value, otherwise], 'breakpoint.between()');
         return makeValue({
             kind: 'conditional',
-            container: [value, otherwise].some((v) => isResponsiveValue(v) && v.container),
+            container,
             meta: {
                 value: 'breakpoint',
                 op: 'between',
@@ -176,16 +202,18 @@ export const breakpoint = {
                 match: branchMeta(value),
                 ...(otherwise !== undefined ? { otherwise: branchMeta(otherwise) } : {}),
             },
-            resolve(width) {
+            resolve(width, unit) {
                 const min = bpWidth(lo);
                 const max = bpWidth(hi);
-                return width >= min && width < max ? resolveBranch(value, width) : resolveBranch(otherwise, width);
+                return width >= min && width < max
+                    ? resolveBranch(value, width, unit)
+                    : resolveBranch(otherwise, width, unit);
             },
             toStatic(ctx): StaticEmission | null {
                 const inRange = staticBranch(value, ctx);
                 const outside = staticBranch(otherwise, ctx);
                 if (inRange === null || (otherwise !== undefined && outside === null)) return null;
-                const blocks = [{ min: bpWidth(lo), max: bpWidth(hi) - 1, declaration: inRange }];
+                const blocks = scoped([{ min: bpWidth(lo), max: bpWidth(hi) - 1, declaration: inRange }], container);
                 return otherwise !== undefined && outside !== null
                     ? { declaration: outside, mediaBlocks: blocks }
                     : { mediaBlocks: blocks };
@@ -200,21 +228,22 @@ export const breakpoint = {
 
         const sorted = () => names.map((n) => [n, bpWidth(n)] as const).sort((a, b) => a[1] - b[1]);
 
+        const container = drivingContainer(names.map((n) => map[n]), 'breakpoint.match()');
         return makeValue({
             kind: 'conditional',
-            container: names.some((n) => isResponsiveValue(map[n]) && (map[n] as ResponsiveValue).container),
+            container,
             meta: {
                 value: 'breakpoint',
                 op: 'match',
                 cases: Object.fromEntries(names.map((n) => [n, branchMeta(map[n])])),
             },
-            resolve(width) {
+            resolve(width, unit) {
                 const entries = sorted();
                 let chosen = entries[0][0];
                 for (const [name, w] of entries) {
                     if (width >= w) chosen = name;
                 }
-                return resolveBranch(map[chosen], width);
+                return resolveBranch(map[chosen], width, unit);
             },
             toStatic(ctx: StaticContext): StaticEmission | null {
                 const entries = sorted();
@@ -223,7 +252,10 @@ export const breakpoint = {
                 const [, ...rest] = entries;
                 return {
                     declaration: decls[0]!,
-                    mediaBlocks: rest.map(([, w], i) => ({ min: w, declaration: decls[i + 1]! })),
+                    mediaBlocks: scoped(
+                        rest.map(([, w], i) => ({ min: w, declaration: decls[i + 1]! })),
+                        container,
+                    ),
                 };
             },
         });

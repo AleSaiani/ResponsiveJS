@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { fluid, custom, combine, isResponsiveValue, fluidClamp, type StaticContext } from '../src/value.js';
+import { fluid, custom, combine, isResponsiveValue, type StaticContext } from '../src/value.js';
+import { fluidClamp } from '../src/clamp.js';
 import { linear, exponential, easeInOut, cubic } from '../src/curves.js';
 import { scale, rotate, translate } from '../src/transforms.js';
 import { configure, __resetConfig } from '../src/config.js';
@@ -141,6 +142,55 @@ describe('custom and combine', () => {
     it('translate applies px defaults', () => {
         const v = translate(fluid(0, 100), 10);
         expect(v.resolve(1920)).toBe('translate(100px, 10px)');
+    });
+});
+
+describe('degenerate ranges and units (A1, A7, A12)', () => {
+    it('rem: the vw slope converts through the root font-size', () => {
+        // 1rem → 2rem over 320..1920: 16px → 32px, i.e. +1px per 100px of width = 1vw
+        expect(fluid(1, 2, 'rem').toStatic(CTX)?.declaration).toBe('clamp(1rem, calc(0.8rem + 1vw), 2rem)');
+        configure({ rootFontSize: 20 });
+        expect(fluid(1, 2, 'rem').toStatic(CTX)?.declaration).toBe('clamp(1rem, calc(0.8rem + 1.25vw), 2rem)');
+    });
+
+    it('rootFontSize must be a positive px number', () => {
+        expect(() => configure({ rootFontSize: 0 })).toThrow(/rootFontSize/);
+        expect(() => configure({ rootFontSize: Number.NaN })).toThrow(/rootFontSize/);
+    });
+
+    it('units a clamp cannot interpolate stay JS-driven', () => {
+        for (const unit of ['em', '%', 'ch', 'deg']) {
+            expect(fluid(1, 2, unit).toStatic(CTX)).toBeNull();
+        }
+        // unit-less property: calc(number + vw) is invalid CSS
+        expect(fluid(0.5, 1).toStatic({ ...CTX, property: 'opacity', unit: '' })).toBeNull();
+        expect(fluid([0.5, 1]).toStatic({ ...CTX, property: 'opacity', unit: '' })).toBeNull();
+    });
+
+    it('from === to and from > to are refused at the call site', () => {
+        expect(() => fluid(16, 32, { from: 800, to: 800 })).toThrow(/from < to/);
+        expect(() => fluid(16, 32, { from: 1200, to: 400 })).toThrow(/from < to/);
+        expect(() => fluid([8, 16], { from: 900, to: 300 })).toThrow(/from < to/);
+        expect(() => fluid('blur(0)', 'blur(4px)', { from: 900, to: 300 })).toThrow(/from < to/);
+    });
+
+    it('an array with an explicit range spreads its points over THAT range', () => {
+        const v = fluid([8, 16, 24], { from: 400, to: 1200 });
+        expect(v.resolve(400)).toBe(8);
+        expect(v.resolve(800)).toBe(16);
+        expect(v.resolve(1200)).toBe(24);
+    });
+
+    it('a container array switches segments with @container, never viewport @media', () => {
+        const v = fluid([8, 16, 24], { container: true, from: 200, to: 800 });
+        const emission = v.toStatic({ ...CTX, container: true })!;
+        expect(emission.declaration).toContain('cqi');
+        expect(emission.mediaBlocks).toEqual([{ min: 500, container: true, declaration: expect.stringContaining('cqi') }]);
+    });
+
+    it('exponential/logarithmic need two endpoints — an array refuses them instead of going linear', () => {
+        expect(() => fluid([8, 16, 24], { curve: 'exponential' })).toThrow(/two endpoints/);
+        expect(() => fluid([8, 16, 24], { curve: 'logarithmic' })).toThrow(/two endpoints/);
     });
 });
 

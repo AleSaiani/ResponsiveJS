@@ -9,6 +9,7 @@ import * as interp from '@responsivejs/core/interpolate';
 import { domain as configDomain, configState } from './config.js';
 import { colorFluid, looksLikeColor } from './interpolate-color.js';
 import { stringFluid } from './interpolate-string.js';
+import { assertDomain, canClamp, fluidClamp, formatQuantity } from './clamp.js';
 
 export const RESPONSIVE_VALUE: unique symbol = Symbol.for('responsivejs.value');
 
@@ -27,8 +28,12 @@ export interface StaticContext {
 export interface StaticEmission {
     /** Base (unscoped) declaration value, e.g. a clamp() expression. */
     declaration?: string;
-    /** Additional @media-scoped declaration values (min/max in px). */
-    mediaBlocks?: { min?: number; max?: number; declaration: string }[];
+    /**
+     * Additional width-scoped declaration values (min/max in px). Scoped by
+     * @media, or by @container when `container` is set — the query must
+     * measure the same width the value resolves against.
+     */
+    mediaBlocks?: { min?: number; max?: number; container?: boolean; declaration: string }[];
 }
 
 /** Cross-element domain: the value follows ANOTHER element's width. */
@@ -48,7 +53,13 @@ export interface ResponsiveValue {
     /** Serializable declaration — what the provenance manifest ships so an
      *  agent (or `rjs init`) can regenerate the construct call. Plain JSON. */
     readonly meta?: Record<string, unknown>;
-    resolve(width: number): string | number;
+    /**
+     * The value at `width`. A number is unit-less: the caller formats it with
+     * the value's own `unit` or, failing that, the context `unit` — the same
+     * unit toStatic() receives in its StaticContext. Wrappers (conditionals,
+     * transforms, combine) pass `unit` down so a nested part keeps its own.
+     */
+    resolve(width: number, unit?: string): string | number;
     /** null → the value must stay JS-driven. */
     toStatic(ctx: StaticContext): StaticEmission | null;
 }
@@ -58,6 +69,22 @@ export type StyleMap = Record<string, StyleValue>;
 
 export function isResponsiveValue(v: unknown): v is ResponsiveValue {
     return typeof v === 'object' && v !== null && RESPONSIVE_VALUE in v;
+}
+
+/**
+ * Resolve a value that sits INSIDE another one (a branch, a transform
+ * argument, a combine part). A part that declares its own unit comes back as
+ * CSS text carrying it — `fluid(1, 2, 'rem')` behind a breakpoint is `1.5rem`,
+ * never a bare 1.5 the outer layer would format as px. A part without a unit
+ * comes back as a number, for the outer layer to format with `unit`.
+ */
+export function resolvePart(v: StyleValue | undefined, width: number, unit?: string): string | number {
+    if (v === undefined) return '';
+    if (isResponsiveValue(v)) {
+        const resolved = v.resolve(width, v.unit ?? unit);
+        return typeof resolved === 'number' && v.unit !== undefined ? formatQuantity(resolved, v.unit) : resolved;
+    }
+    return typeof v === 'function' ? v(width) : v;
 }
 
 /** Internal helper: brand a value description. */
@@ -111,7 +138,9 @@ function assertContainerDomain(opts: FluidOpts | undefined, call: string): void 
 export function domainOf(opts?: FluidOpts): Domain {
     const d = configDomain();
     if (opts?.from === undefined && opts?.to === undefined) return d;
-    return { min: opts.from ?? d.min, max: opts.to ?? d.max };
+    const out = { min: opts.from ?? d.min, max: opts.to ?? d.max };
+    assertDomain(out);
+    return out;
 }
 
 export function buildWidthFn(min: number, max: number, curve: CurveSpec, d: Domain): interp.WidthFn {
@@ -119,20 +148,6 @@ export function buildWidthFn(min: number, max: number, curve: CurveSpec, d: Doma
     if (curve === 'exponential') return interp.exponential(min, max, d);
     if (curve === 'logarithmic') return interp.logarithmic(min, max, d);
     return interp.eased(min, max, curve, d);
-}
-
-/** The Utopia fluid formula: clamp(lo, calc(intercept + slope·100vw), hi). */
-export function fluidClamp(min: number, max: number, d: Domain, unit: string, container: boolean): string {
-    const slope = (max - min) / (d.max - d.min);
-    const intercept = min - slope * d.min;
-    const lo = Math.min(min, max);
-    const hi = Math.max(min, max);
-    const rel = container ? 'cqi' : 'vw';
-    const fmt = (n: number) => {
-        const rounded = Math.round(n * 10000) / 10000;
-        return Object.is(rounded, -0) ? 0 : rounded;
-    };
-    return `clamp(${fmt(lo)}${unit}, calc(${fmt(intercept)}${unit} + ${fmt(slope * 100)}${rel}), ${fmt(hi)}${unit})`;
 }
 
 // ─── fluid() — the polymorphic entry ────────────────────────────────────
@@ -169,6 +184,7 @@ export function fluid(
 
 function numericFluid(min: number, max: number, opts: FluidOpts): ResponsiveValue {
     const curve = opts.curve ?? 'linear';
+    domainOf(opts); // an explicit from/to must be a real range — fail at the call site
     return makeValue({
         kind: 'fluid',
         container: opts.container,
@@ -190,8 +206,10 @@ function numericFluid(min: number, max: number, opts: FluidOpts): ResponsiveValu
         },
         toStatic(ctx) {
             if (curve !== 'linear' || opts.domain) return null; // element-driven ⇒ JS
+            const unit = opts.unit ?? ctx.unit;
+            if (!canClamp(unit)) return null;
             const d = opts.from !== undefined || opts.to !== undefined ? domainOf(opts) : ctx.domain;
-            return { declaration: fluidClamp(min, max, d, opts.unit ?? ctx.unit, opts.container ?? ctx.container) };
+            return { declaration: fluidClamp(min, max, d, unit, opts.container ?? ctx.container) };
         },
     });
 }
@@ -206,20 +224,29 @@ function arrayFluid(values: number[], opts?: FluidOpts): ResponsiveValue {
         throw new Error('fluid(): per-breakpoint arrays support numbers only');
     }
 
+    if (opts?.curve === 'exponential' || opts?.curve === 'logarithmic') {
+        throw new Error(
+            `fluid([…]): curve '${opts.curve}' needs two endpoints — use fluid(min, max, { curve }) or an easing between the points.`,
+        );
+    }
+    // An explicit range (always present for container values) is the domain the
+    // points are spread over; only without one do they sit on the viewport breakpoints.
+    const explicitRange = opts?.from !== undefined || opts?.to !== undefined;
+    if (explicitRange) domainOf(opts);
+
     const points = (): [number, number][] => {
         const bps = configState.get().breakpoints;
-        if (values.length === 1) return [[bps[0], values[0]]];
-        if (values.length <= bps.length) {
-            return values.map((v, i) => [bps[i], v]);
+        if (!explicitRange) {
+            if (values.length === 1) return [[bps[0], values[0]]];
+            if (values.length <= bps.length) return values.map((v, i) => [bps[i], v]);
         }
         const d = domainOf(opts);
+        if (values.length === 1) return [[d.min, values[0]]];
         const step = (d.max - d.min) / (values.length - 1);
         return values.map((v, i) => [d.min + step * i, v]);
     };
 
-    const easing = opts?.curve && opts.curve !== 'linear' && opts.curve !== 'exponential' && opts.curve !== 'logarithmic'
-        ? opts.curve
-        : undefined;
+    const easing = opts?.curve && opts.curve !== 'linear' ? opts.curve : undefined;
 
     return makeValue({
         kind: 'fluid',
@@ -231,6 +258,8 @@ function arrayFluid(values: number[], opts?: FluidOpts): ResponsiveValue {
             values,
             ...(opts?.curve && opts.curve !== 'linear' ? { curve: opts.curve } : {}),
             ...(opts?.unit ? { unit: opts.unit } : {}),
+            ...(opts?.from !== undefined ? { from: opts.from } : {}),
+            ...(opts?.to !== undefined ? { to: opts.to } : {}),
             ...(opts?.container ? { container: true } : {}),
             ...(opts?.domain && typeof opts.domain.target === 'string' ? { follows: opts.domain.target } : {}),
         },
@@ -238,21 +267,27 @@ function arrayFluid(values: number[], opts?: FluidOpts): ResponsiveValue {
             return interp.piecewise(points(), easing)(width);
         },
         toStatic(ctx) {
-            if (easing) return null;
+            if (easing || opts?.domain) return null; // eased or element-driven ⇒ JS
             const pts = points();
             const unit = opts?.unit ?? ctx.unit;
             const container = opts?.container ?? ctx.container;
-            if (pts.length === 1) return { declaration: `${pts[0][1]}${unit}` };
+            if (pts.length === 1) return { declaration: formatQuantity(pts[0][1], unit) };
+            if (!canClamp(unit)) return null;
             const blocks: { min?: number; declaration: string }[] = [];
             for (let i = 1; i < pts.length; i++) {
                 const [w0, v0] = pts[i - 1];
                 const [w1, v1] = pts[i];
-                const decl = v0 === v1 ? `${v0}${unit}` : fluidClamp(v0, v1, { min: w0, max: w1 }, unit, container);
+                const decl = v0 === v1 ? formatQuantity(v0, unit) : fluidClamp(v0, v1, { min: w0, max: w1 }, unit, container);
                 if (i === 1) blocks.push({ declaration: decl });
                 else blocks.push({ min: w0, declaration: decl });
             }
             const [base, ...media] = blocks;
-            return { declaration: base.declaration, mediaBlocks: media as { min: number; declaration: string }[] };
+            // The segments switch on the width the value measures: a container
+            // value's segments are @container blocks, never viewport @media.
+            return {
+                declaration: base.declaration,
+                mediaBlocks: media.map((b) => ({ ...b, ...(container ? { container: true } : {}) })),
+            };
         },
     });
 }
@@ -288,8 +323,16 @@ export function combine(parts: (ResponsiveValue | string | number)[]): Responsiv
         container: parts.some((p) => isResponsiveValue(p) && p.container),
         source: sources[0],
         meta: { value: 'combined', parts: parts.map((p) => (isResponsiveValue(p) ? (p.meta ?? { value: p.kind }) : p)) },
-        resolve(width) {
-            return parts.map((p) => (isResponsiveValue(p) ? p.resolve(width) : p)).join(' ');
+        resolve(width, unit) {
+            // Every part is formatted HERE: a joined list has no later chance to
+            // add units, and `8 16` is not a padding. Same units as toStatic.
+            const fallback = unit ?? configState.get().defaultUnit;
+            return parts
+                .map((p) => {
+                    const resolved = resolvePart(p, width, fallback);
+                    return typeof resolved === 'number' ? formatQuantity(resolved, fallback) : resolved;
+                })
+                .join(' ');
         },
         toStatic(ctx) {
             // A space-joined list is static when every part is: `transform:

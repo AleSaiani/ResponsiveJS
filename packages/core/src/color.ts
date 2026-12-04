@@ -10,101 +10,138 @@ export interface RGBA {
     a: number; // 0-1
 }
 
-/** Parse a CSS color string (rgb, rgba, hex) to normalized RGBA. */
+/**
+ * Parse a CSS color string to normalized RGBA, or null when the format is not
+ * recognized. Covers hex (#rgb, #rgba, #rrggbb, #rrggbbaa), rgb()/rgba() with
+ * numbers or percentages, hsl()/hsla() with any angle unit, oklch(), oklab(),
+ * legacy comma and modern space syntax, `/ alpha` as number or percentage.
+ */
+export function tryParseColor(input: string): RGBA | null {
+    const css = input.trim().toLowerCase();
+    if (css === 'transparent') return { r: 0, g: 0, b: 0, a: 0 };
+
+    const hex = css.match(/^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/);
+    if (hex) {
+        const h = hex[1];
+        const short = h.length <= 4;
+        const channel = (i: number) =>
+            parseInt(short ? h[i] + h[i] : h.slice(i * 2, i * 2 + 2), 16) / 255;
+        const hasAlpha = h.length === 4 || h.length === 8;
+        return { r: channel(0), g: channel(1), b: channel(2), a: hasAlpha ? channel(3) : 1 };
+    }
+
+    const fn = css.match(/^(rgba?|hsla?|oklch|oklab)\(\s*(.*?)\s*\)$/);
+    if (!fn) return null;
+    const args = splitColorArgs(fn[2]);
+    if (!args) return null;
+    const [c1, c2, c3] = args.channels;
+    const alpha = args.alpha === undefined ? 1 : alphaOf(args.alpha);
+    if (alpha === null) return null;
+
+    switch (fn[1]) {
+        case 'rgb':
+        case 'rgba': {
+            const ch = (t: ColorNum) => (t.unit === '%' ? t.v / 100 : t.unit === '' ? t.v / 255 : null);
+            const r = ch(c1);
+            const g = ch(c2);
+            const b = ch(c3);
+            if (r === null || g === null || b === null) return null;
+            return { r: clamp01(r), g: clamp01(g), b: clamp01(b), a: alpha };
+        }
+        case 'hsl':
+        case 'hsla': {
+            const h = angleOf(c1);
+            // CSS Color 4: saturation/lightness are percentages (bare numbers mean the same)
+            const pct = (t: ColorNum) => (t.unit === '%' || t.unit === '' ? t.v / 100 : null);
+            const s = pct(c2);
+            const l = pct(c3);
+            if (h === null || s === null || l === null) return null;
+            return hslToRgba(h, clamp01(s), clamp01(l), alpha);
+        }
+        case 'oklch': {
+            const L = lightnessOf(c1);
+            const C = c2.unit === '%' ? (c2.v / 100) * 0.4 : c2.unit === '' ? c2.v : null;
+            const H = angleOf(c3);
+            if (L === null || C === null || H === null) return null;
+            return oklchToRgba(L, Math.max(0, C), H, alpha);
+        }
+        case 'oklab': {
+            const L = lightnessOf(c1);
+            const ab = (t: ColorNum) => (t.unit === '%' ? (t.v / 100) * 0.4 : t.unit === '' ? t.v : null);
+            const a = ab(c2);
+            const b = ab(c3);
+            if (L === null || a === null || b === null) return null;
+            return oklabToRgba({ L, a, b, alpha });
+        }
+    }
+    return null;
+}
+
+/**
+ * Parse a CSS color string to normalized RGBA. An unrecognized string reads as
+ * opaque black — use tryParseColor() where a wrong guess must not pass silently.
+ */
 export function parseColor(css: string): RGBA {
-    if (!css || css === 'transparent') return { r: 0, g: 0, b: 0, a: 0 };
+    if (!css) return { r: 0, g: 0, b: 0, a: 0 };
+    return tryParseColor(css) ?? { r: 0, g: 0, b: 0, a: 1 };
+}
 
-    // rgb(r, g, b) or rgba(r, g, b, a)
-    const rgbMatch = css.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+))?\s*\)/);
-    if (rgbMatch) {
-        return {
-            r: parseFloat(rgbMatch[1]) / 255,
-            g: parseFloat(rgbMatch[2]) / 255,
-            b: parseFloat(rgbMatch[3]) / 255,
-            a: rgbMatch[4] !== undefined ? parseFloat(rgbMatch[4]) : 1,
-        };
+interface ColorNum {
+    v: number;
+    unit: string;
+}
+
+const COLOR_NUM_RE = /^(-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)(%|deg|rad|grad|turn)?$/;
+
+function colorNum(token: string): ColorNum | null {
+    const m = token.match(COLOR_NUM_RE);
+    return m ? { v: parseFloat(m[1]), unit: m[2] ?? '' } : null;
+}
+
+/** `r g b / a`, `r, g, b`, `r, g, b, a` → three channels and an optional alpha. */
+function splitColorArgs(body: string): { channels: [ColorNum, ColorNum, ColorNum]; alpha?: ColorNum } | null {
+    let main = body;
+    let alphaToken: string | undefined;
+    const slash = body.split('/');
+    if (slash.length > 2) return null;
+    if (slash.length === 2) {
+        main = slash[0];
+        alphaToken = slash[1].trim();
     }
+    const tokens = main.includes(',') ? main.split(',').map((t) => t.trim()) : main.trim().split(/\s+/);
+    if (slash.length === 1 && main.includes(',') && tokens.length === 4) alphaToken = tokens.pop();
+    if (tokens.length !== 3) return null;
+    const channels = tokens.map(colorNum);
+    if (channels.some((c) => c === null)) return null;
+    const alpha = alphaToken === undefined ? undefined : colorNum(alphaToken);
+    if (alpha === null) return null;
+    return { channels: channels as [ColorNum, ColorNum, ColorNum], alpha };
+}
 
-    // Modern rgb(r g b / a) syntax
-    const rgbSpaceMatch = css.match(/rgba?\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*(?:\/\s*([\d.]+%?))?\s*\)/);
-    if (rgbSpaceMatch) {
-        let a = 1;
-        if (rgbSpaceMatch[4] !== undefined) {
-            a = rgbSpaceMatch[4].endsWith('%')
-                ? parseFloat(rgbSpaceMatch[4]) / 100
-                : parseFloat(rgbSpaceMatch[4]);
-        }
-        return {
-            r: parseFloat(rgbSpaceMatch[1]) / 255,
-            g: parseFloat(rgbSpaceMatch[2]) / 255,
-            b: parseFloat(rgbSpaceMatch[3]) / 255,
-            a,
-        };
+function alphaOf(t: ColorNum): number | null {
+    if (t.unit === '%') return clamp01(t.v / 100);
+    return t.unit === '' ? clamp01(t.v) : null;
+}
+
+function angleOf(t: ColorNum): number | null {
+    switch (t.unit) {
+        case '':
+        case 'deg':
+            return t.v;
+        case 'rad':
+            return (t.v * 180) / Math.PI;
+        case 'grad':
+            return t.v * 0.9;
+        case 'turn':
+            return t.v * 360;
+        default:
+            return null;
     }
+}
 
-    // Hex: #rgb, #rrggbb, #rrggbbaa
-    const hexMatch = css.match(/^#([0-9a-f]{3,8})$/i);
-    if (hexMatch) {
-        const hex = hexMatch[1];
-        if (hex.length === 3) {
-            return {
-                r: parseInt(hex[0] + hex[0], 16) / 255,
-                g: parseInt(hex[1] + hex[1], 16) / 255,
-                b: parseInt(hex[2] + hex[2], 16) / 255,
-                a: 1,
-            };
-        }
-        if (hex.length === 6) {
-            return {
-                r: parseInt(hex.slice(0, 2), 16) / 255,
-                g: parseInt(hex.slice(2, 4), 16) / 255,
-                b: parseInt(hex.slice(4, 6), 16) / 255,
-                a: 1,
-            };
-        }
-        if (hex.length === 8) {
-            return {
-                r: parseInt(hex.slice(0, 2), 16) / 255,
-                g: parseInt(hex.slice(2, 4), 16) / 255,
-                b: parseInt(hex.slice(4, 6), 16) / 255,
-                a: parseInt(hex.slice(6, 8), 16) / 255,
-            };
-        }
-    }
-
-    // HSL: hsl(h, s%, l%) or hsla(h, s%, l%, a) — comma syntax
-    const hslComma = css.match(/hsla?\(\s*([\d.]+)\s*,\s*([\d.]+)%\s*,\s*([\d.]+)%\s*(?:,\s*([\d.]+))?\s*\)/);
-    if (hslComma) {
-        return hslToRgba(
-            parseFloat(hslComma[1]),
-            parseFloat(hslComma[2]) / 100,
-            parseFloat(hslComma[3]) / 100,
-            hslComma[4] !== undefined ? parseFloat(hslComma[4]) : 1,
-        );
-    }
-
-    // HSL modern: hsl(h s% l% / a)
-    const hslSpace = css.match(/hsla?\(\s*([\d.]+)\s+([\d.]+)%\s+([\d.]+)%\s*(?:\/\s*([\d.]+%?))?\s*\)/);
-    if (hslSpace) {
-        let a = 1;
-        if (hslSpace[4] !== undefined) {
-            a = hslSpace[4].endsWith('%') ? parseFloat(hslSpace[4]) / 100 : parseFloat(hslSpace[4]);
-        }
-        return hslToRgba(parseFloat(hslSpace[1]), parseFloat(hslSpace[2]) / 100, parseFloat(hslSpace[3]) / 100, a);
-    }
-
-    // OKLCH: oklch(L C H) or oklch(L C H / a)
-    const oklchMatch = css.match(/oklch\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*(?:\/\s*([\d.]+%?))?\s*\)/);
-    if (oklchMatch) {
-        let a = 1;
-        if (oklchMatch[4] !== undefined) {
-            a = oklchMatch[4].endsWith('%') ? parseFloat(oklchMatch[4]) / 100 : parseFloat(oklchMatch[4]);
-        }
-        return oklchToRgba(parseFloat(oklchMatch[1]), parseFloat(oklchMatch[2]), parseFloat(oklchMatch[3]), a);
-    }
-
-    // Fallback: opaque black
-    return { r: 0, g: 0, b: 0, a: 1 };
+function lightnessOf(t: ColorNum): number | null {
+    if (t.unit === '%') return t.v / 100;
+    return t.unit === '' ? t.v : null;
 }
 
 /** WCAG 2.1 relative luminance (0-1). */

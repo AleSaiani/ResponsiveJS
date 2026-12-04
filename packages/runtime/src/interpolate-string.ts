@@ -9,14 +9,14 @@
 
 import { cubicBezier, EASINGS, progress, type EasingName, type Bezier } from '@responsivejs/core/interpolate';
 import { makeValue, domainOf, type ResponsiveValue, type FluidOpts } from './value.js';
-import { mixColors } from './interpolate-color.js';
+import { mixColors, checkedColor } from './interpolate-color.js';
 
 type Token =
     | { kind: 'literal'; text: string }
     | { kind: 'number'; value: number; unit: string }
     | { kind: 'color'; text: string };
 
-const COLOR_TOKEN_RE = /#[0-9a-f]{3,8}\b|rgba?\([^)]*\)|hsla?\([^)]*\)|oklch\([^)]*\)/gi;
+const COLOR_TOKEN_RE = /#[0-9a-f]{3,8}\b|rgba?\([^)]*\)|hsla?\([^)]*\)|okl(?:ch|ab)\([^)]*\)/gi;
 const NUMBER_RE = /-?\d*\.?\d+([a-z%]*)/gi;
 
 export function tokenize(input: string): Token[] {
@@ -101,6 +101,8 @@ export function stringFluid(from: string, to: string, opts?: FluidOpts): Respons
     const a = tokenize(from);
     const b = tokenize(to);
     congruent(a, b, from, to);
+    for (const t of [...a, ...b]) if (t.kind === 'color') checkedColor(t.text); // fail here, not at the first resize
+    domainOf(opts); // an explicit from/to must be a real range
     const tMap = tMapOf(opts?.curve);
 
     return makeValue({
@@ -123,7 +125,8 @@ export function stringFluid(from: string, to: string, opts?: FluidOpts): Respons
                 if (ta.kind === 'literal') {
                     out += ta.text;
                 } else if (ta.kind === 'number' && tb.kind === 'number') {
-                    const unit = ta.value === 0 && ta.unit === '' ? tb.unit : ta.unit;
+                    // A zero is a zero in any unit: the curve lives in the non-zero side's unit.
+                    const unit = ta.value === 0 ? tb.unit : ta.unit;
                     const v = ta.value + (tb.value - ta.value) * t;
                     out += `${Math.round(v * 10000) / 10000}${unit}`;
                 } else if (ta.kind === 'color' && tb.kind === 'color') {

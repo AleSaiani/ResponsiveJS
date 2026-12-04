@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseColor, relativeLuminance, contrastRatio, meetsAA, meetsAAA } from '../src/color.js';
+import { parseColor, tryParseColor, relativeLuminance, contrastRatio, meetsAA, meetsAAA, type RGBA } from '../src/color.js';
 
 describe('parseColor', () => {
     it('parses rgb()', () => {
@@ -113,6 +113,44 @@ describe('parseColor', () => {
         const c = parseColor('some-unknown-thing');
         expect(c.r).toBe(0);
         expect(c.a).toBe(1);
+    });
+});
+
+describe('tryParseColor — the formats the docs promise (A9)', () => {
+    const close = (c: RGBA | null, r: number, g: number, b: number, a = 1) => {
+        expect(c).not.toBeNull();
+        expect(c!.r).toBeCloseTo(r, 2);
+        expect(c!.g).toBeCloseTo(g, 2);
+        expect(c!.b).toBeCloseTo(b, 2);
+        expect(c!.a).toBeCloseTo(a, 2);
+    };
+
+    it('#rgba', () => close(tryParseColor('#f008'), 1, 0, 0, 0x88 / 255));
+    it('rgb() with percentages', () => {
+        close(tryParseColor('rgb(100% 0% 0%)'), 1, 0, 0);
+        close(tryParseColor('rgba(0%, 50%, 100%, 50%)'), 0, 0.5, 1, 0.5);
+    });
+    it('hsl() with an angle unit and a negative hue', () => {
+        close(tryParseColor('hsl(120deg 100% 50%)'), 0, 1, 0);
+        close(tryParseColor('hsl(-120 100% 50%)'), 0, 0, 1); // -120 ≡ 240: blue
+        close(tryParseColor('hsl(0.5turn 100% 50%)'), 0, 1, 1);
+    });
+    it('oklch() with a percentage lightness and a deg hue', () => {
+        close(tryParseColor('oklch(100% 0 0deg)'), 1, 1, 1);
+        const blue = tryParseColor('oklch(45% 0.31 264deg / 50%)');
+        expect(blue!.b).toBeGreaterThan(blue!.r);
+        expect(blue!.a).toBeCloseTo(0.5);
+    });
+    it('oklab()', () => close(tryParseColor('oklab(1 0 0)'), 1, 1, 1));
+    it('is case- and space-tolerant', () => close(tryParseColor('  RGB( 255 , 0 , 0 ) '), 1, 0, 0));
+    it('returns null instead of guessing black', () => {
+        for (const bad of ['some-unknown-thing', 'rgb(nope)', 'rgb(1 2)', '#12', 'hsl(10 20 30 40 50)', '']) {
+            expect(tryParseColor(bad)).toBeNull();
+        }
+    });
+    it('parseColor shares the parser and keeps its documented black fallback', () => {
+        close(parseColor('hsl(120deg 100% 50%)'), 0, 1, 0);
+        close(parseColor('rgb(nope)'), 0, 0, 0);
     });
 });
 
