@@ -20,7 +20,7 @@
         "publish:local": "pnpm build && node scripts/publish-local.mjs"
     },
     "devDependencies": {
-        "@changesets/changelog-github": "^0.5.1",
+        "@changesets/changelog-github": "^2.0.0",
         "@changesets/cli": "^2.29.0",
         "@eslint/js": "^10.0.0",
         "@types/node": "^26.6.11",
