@@ -43,6 +43,20 @@ describe('wire round-trip', () => {
         expect(back.snapshots.get(768)!.elements.get('.a')![0].rect.width).toBe(384);
     });
 
+    it('the provenance manifest survives the round-trip, per snapshot and per store', () => {
+        const manifest = [{ id: 1, construct: 'style' as const, target: '.a', behavior: ['fontSize: fluid'], config: {} }];
+        const base = makeStore([320, 1280], ['.a']);
+        const store = {
+            ...base,
+            manifest,
+            snapshots: new Map([...base.snapshots].map(([w, s]) => [w, { ...s, manifest }])),
+        };
+        expect(fromWire(toWire(store.snapshots.get(320)!)).manifest).toEqual(manifest);
+        const back = storeFromJSON(JSON.parse(JSON.stringify(storeToJSON(store))));
+        expect(back.manifest).toEqual(manifest);
+        expect(back.snapshots.get(1280)!.manifest).toEqual(manifest);
+    });
+
     it('storeFromJSON output feeds the scoring core (Maps, not objects)', () => {
         const store = makeStore([320], ['.a']);
         const back = storeFromJSON(JSON.parse(JSON.stringify(storeToJSON(store))));

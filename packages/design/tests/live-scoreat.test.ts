@@ -1,38 +1,50 @@
-// L-94 regression: LiveValidator.scoreAt() recursed unconditionally when no snapshot
-// existed for the width. Since clear() never produces a fresh measurement, the recursion
-// never terminated (infinite loop). scoreAt must now be bounded and return a score.
+// LiveValidator.scoreAt() when no snapshot exists for the width.
+// L-94: it once recursed forever. Its first fix cleared EVERY collected width
+// and returned the score of an empty layout — a number about no page (O6).
+// Now: bounded, never destructive, and honest — measure the current width on
+// demand, refuse a width nobody measured.
 
 import { describe, it, expect } from 'vitest';
 import { LiveValidator } from '../src/realtime/live.js';
 
-describe('LiveValidator.scoreAt — bounded when no snapshot exists (L-94)', () => {
-    it('terminates and returns a score instead of recursing forever', async () => {
-        let storeGetCalls = 0;
+function stubPage(innerWidth: number) {
+    const calls = { get: 0, cleared: 0, measuredNow: 0 };
+    // Functions are inspected by source (they reference `window`, which does
+    // not exist in Node), never executed. The store never holds a snapshot.
+    const page = {
+        evaluate: async (fn: unknown) => {
+            const src = typeof fn === 'function' ? fn.toString() : String(fn);
+            if (src.includes('.clear(')) calls.cleared++;
+            if (src.includes('__rjs_live_measure?.()')) { calls.measuredNow++; return undefined; }
+            if (src.includes('.get(')) { calls.get++; return null; }
+            if (src === 'window.innerHeight') return 800;
+            if (src === 'window.innerWidth') return innerWidth;
+            return undefined; // observer script
+        },
+        waitForTimeout: async () => {},
+        setViewportSize: async () => {},
+    };
+    return { page, calls };
+}
 
-        // Minimal Page stub: store.get always returns null (no snapshot), so the OLD code
-        // would loop forever. Functions are inspected by source (they reference `window`,
-        // which does not exist in Node), never executed.
-        const mockPage = {
-            evaluate: async (fn: unknown, _arg?: unknown) => {
-                const src = typeof fn === 'function' ? fn.toString() : String(fn);
-                if (src.includes('innerHeight')) return 800;
-                if (src.includes('innerWidth')) return 1280;
-                if (src.includes('.get(')) { storeGetCalls++; return null; } // never a snapshot
-                return undefined; // observer script, clear()
-            },
-            waitForTimeout: async () => { /* no-op */ },
-            setViewportSize: async () => { /* no-op */ },
-        };
-
+describe('LiveValidator.scoreAt — no snapshot for the width', () => {
+    it('a width that was never measured is refused, not scored as an empty page', async () => {
+        const { page, calls } = stubPage(1280);
         const v = new LiveValidator();
-        await v.attach(mockPage as never, ['.t']);
+        await v.attach(page as never, ['.t']);
+        await expect(v.scoreAt(320)).rejects.toThrow(/nothing measured at 320px .* resizeTo\(320\)/);
+        expect(calls.cleared).toBe(0); // the collected widths survive
+        expect(calls.measuredNow).toBe(0); // 320 is not the current width: cannot be measured now
+    });
 
-        const score = await v.scoreAt(1280);
-
-        // Returns a real AestheticScore (empty layout) rather than hanging.
-        expect(score).toBeTruthy();
-        expect(typeof score.overall).toBe('number');
-        // Bounded: it probed the store at most a couple of times, not unbounded.
-        expect(storeGetCalls).toBeLessThanOrEqual(2);
+    it('the current width is measured on demand, and the probe stays bounded', async () => {
+        const { page, calls } = stubPage(1280);
+        const v = new LiveValidator();
+        await v.attach(page as never, ['.t']);
+        calls.get = 0; // the attach script embeds the collector, whose source has its own .get(
+        await expect(v.scoreAt()).rejects.toThrow(/nothing measured at 1280px/);
+        expect(calls.measuredNow).toBe(1);
+        expect(calls.get).toBe(2);
+        expect(calls.cleared).toBe(0);
     });
 });

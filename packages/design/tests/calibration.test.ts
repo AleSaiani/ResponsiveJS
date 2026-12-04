@@ -33,6 +33,13 @@ describe('calibrate', () => {
         expect(result.mse).toBe(0);
     });
 
+    it('identical human scores: r2 is not a perfect fit when the prediction misses them', () => {
+        // nothing varies, so nothing was explained — R² must not report 1
+        const result = calibrate([makeSample(0, 0.2), makeSample(0.5, 0.2), makeSample(1.0, 0.2)]);
+        expect(result.mse).toBeGreaterThan(0);
+        expect(result.r2).toBe(0);
+    });
+
     it('weights sum to approximately 1', () => {
         const samples: CalibrationSample[] = [
             makeSample(0, 0.9),

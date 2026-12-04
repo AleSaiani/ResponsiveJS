@@ -89,7 +89,7 @@ curves and `rjs verify` in CI holds the page to them. Exit `0` once the contract
 
 ## `snippet` — the oracle without a terminal
 
-`rjs snippet` emits the browser-global bundle (`window.rjs`, ~57 kB) ready to inject:
+`rjs snippet` emits the browser-global bundle (`window.rjs`, ~58 kB) ready to inject:
 
 - default — a paste-ready `<script>` block that mounts the `<rjs-overlay>` badge;
 - `--bookmarklet` — a `javascript:` URL: save it as a bookmark, click it on **any page

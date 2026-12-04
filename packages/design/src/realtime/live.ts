@@ -15,7 +15,7 @@ import { score as computeScore } from '@responsivejs/core/aesthetics';
 import {
     buildObserverScript,
     buildReadWidthExpression,
-    CLEAR_LIVE_EXPRESSION,
+    MEASURE_NOW_EXPRESSION,
     READ_LIVE_EXPRESSION,
     STOP_LIVE_EXPRESSION,
 } from './observer.js';
@@ -61,26 +61,29 @@ export class LiveValidator {
         await this.page!.waitForTimeout(100);
     }
 
-    /** Aesthetic score at the current (or given) viewport width. */
+    /**
+     * Aesthetic score at the current (or given) viewport width. The current
+     * width is measured on demand; another width must have been measured
+     * (resizeTo it first) — a score of nothing would be a number about no page.
+     */
     async scoreAt(width?: number): Promise<AestheticScore> {
         this.ensureAttached();
-        const targetWidth = width ?? (await this.page!.evaluate<number>('window.innerWidth'));
+        const current = await this.page!.evaluate<number>('window.innerWidth');
+        const targetWidth = width ?? current;
 
-        // Bounded probe (L-94): the previous version recursed forever when no
-        // snapshot existed, because clearing never produces a fresh measurement.
-        for (let attempt = 0; attempt < 2; attempt++) {
-            const wire = await this.page!.evaluate<ViewportSnapshotWire | null>(buildReadWidthExpression(targetWidth));
-            if (wire) {
-                const snap = fromWire(wire);
-                const rects = [...snap.elements.values()].flat().map((e) => e.rect);
-                return computeScore(rects, { width: snap.width, height: snap.height });
-            }
-            await this.page!.evaluate(CLEAR_LIVE_EXPRESSION);
-            await this.page!.waitForTimeout(50);
+        let wire = await this.page!.evaluate<ViewportSnapshotWire | null>(buildReadWidthExpression(targetWidth));
+        if (!wire && targetWidth === current) {
+            await this.page!.evaluate(MEASURE_NOW_EXPRESSION);
+            wire = await this.page!.evaluate<ViewportSnapshotWire | null>(buildReadWidthExpression(targetWidth));
         }
-
-        const height = await this.page!.evaluate<number>('window.innerHeight');
-        return computeScore([], { width: targetWidth, height });
+        if (!wire) {
+            throw new Error(
+                `r$ LiveValidator: nothing measured at ${targetWidth}px (the viewport is ${current}px) — call resizeTo(${targetWidth}) first`,
+            );
+        }
+        const snap = fromWire(wire);
+        const rects = [...snap.elements.values()].flat().map((e) => e.rect);
+        return computeScore(rects, { width: snap.width, height: snap.height });
     }
 
     /** Build a store from the current measurements and run the Asserter. */

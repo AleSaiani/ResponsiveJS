@@ -126,4 +126,19 @@ describe('LiveValidator — the same collector as every other path', () => {
         expect(typeof report.pass).toBe('boolean');
         await live.detach();
     }, 60_000);
+
+    it('scoreAt never wipes what was measured: an unmeasured width is refused, the current one is scored', async () => {
+        const { LiveValidator } = await import('../src/realtime/live.js');
+        const live = new LiveValidator();
+        await live.attach(page, ['button', '.card']);
+        await live.resizeTo(500, 700);
+        await live.resizeTo(800, 700);
+
+        await expect(live.scoreAt(320)).rejects.toThrow(/nothing measured at 320px/);
+        const widths = (await live.snapshot()).widths;
+        expect(widths).toContain(500);
+        expect(widths).toContain(800);
+        expect(typeof (await live.scoreAt()).overall).toBe('number');
+        await live.detach();
+    }, 60_000);
 });

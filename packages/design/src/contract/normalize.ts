@@ -42,7 +42,8 @@ export function normalizeContract(input: DesignContract | object): NormalizedCon
         const { profile, selectors } = parsed.designSystem;
         let config: DesignSystemConfig;
         if (typeof profile === 'string') {
-            const bundled = BUNDLED_PROFILES[profile];
+            // own keys only: 'constructor' or 'toString' are not profiles
+            const bundled = Object.hasOwn(BUNDLED_PROFILES, profile) ? BUNDLED_PROFILES[profile] : undefined;
             if (!bundled) {
                 throw new Error(
                     `r$: unknown design-system profile '${profile}'. Bundled: ${Object.keys(BUNDLED_PROFILES).join(', ')}.`,

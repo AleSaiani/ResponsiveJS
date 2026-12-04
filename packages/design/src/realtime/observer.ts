@@ -19,7 +19,9 @@ export function buildObserverScript(selectors: string[]): string {
     const collect = ${collectPage.toString()};
     const selectors = ${JSON.stringify(selectors)};
     const win = window;
-    win.${LIVE_STORE} = win.${LIVE_STORE} ?? new Map();
+    // a fresh store per attach: measurements taken for another selector set
+    // must not be mixed into this one
+    win.${LIVE_STORE} = new Map();
 
     const measure = () => {
         const width = win.innerWidth;
@@ -31,10 +33,12 @@ export function buildObserverScript(selectors: string[]): string {
     ro.observe(document.documentElement);
     const mo = new MutationObserver(measure);
     mo.observe(document.documentElement, { subtree: true, childList: true, attributes: true });
+    win.__rjs_live_measure = measure;
     win.__rjs_live_stop = () => {
         ro.disconnect();
         mo.disconnect();
         delete win.__rjs_live_stop;
+        delete win.__rjs_live_measure;
     };
 
     measure();
@@ -56,8 +60,8 @@ export function buildReadWidthExpression(width: number): string {
 })()`;
 }
 
-/** Drop collected measurements (forces the next observation to re-fill). */
-export const CLEAR_LIVE_EXPRESSION = `(() => { window.${LIVE_STORE}?.clear(); })()`;
+/** Measure the current width now, through the attached observer's collector. */
+export const MEASURE_NOW_EXPRESSION = `(() => { window.__rjs_live_measure?.(); })()`;
 
 /** Disconnect the observers and drop the store. */
 export const STOP_LIVE_EXPRESSION = `(() => {
