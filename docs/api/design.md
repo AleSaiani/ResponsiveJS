@@ -36,7 +36,10 @@ honest. `new Asserter(store)` works on any store (no Playwright).
 · `childrenContained(sel, tol?)` · `childrenEqualWidth(sel, tol?)` · `noZeroHeight(sel)` ·
 `touchTarget(sel, min?)` (default 24 = WCAG 2.5.8 AA floor; platform guidance 44–48;
 interactive = DOM semantics — native controls/roles/tabindex — or cursor:pointer; inline
-targets in prose exempt; unrendered skipped) · `textReadable(sel)` · `contrastRatio(sel, 'AA' | 'AAA')` ·
+targets in prose exempt; unrendered skipped) · `textReadable(sel)` · `contrastRatio(sel, 'AA' | 'AAA')`
+(only elements with text of their own — `computed.hasText`; a background image or gradient
+behind the text — `computed.backgroundImage` — makes the ratio a "not determinable" warning
+with no fix, never a guessed error) ·
 `borderRadiusValid(sel)` · `zStackOrder(selectors)` · `typographyScale(sel)` ·
 `spacingTokens(sel, tokens)` · `aspectRatio(sel, ratio, tol?)` · `focusVisible(sel)` ·
 `noHiddenOverflow(sel)` · `alignedToGrid(sel, gridSize)` · `breakpointSafe(breakpoints)` ·
@@ -61,8 +64,12 @@ on every analyzed selector. `ConstraintsConfig` toggles each and adds `textReada
 **`UnifiedReport`** extends `Report` with: `clean` (zero violations of any kind — `pass` fails
 only on `error` severity), `scores`, `fixes` (`FixSuggestion[]` — only `kind: 'exact'`
 entries, deduped by selector+property across widths: the apply-verbatim agent surface),
-`widths`, `url`, `sources` (`{ measurement, a11y: 'axe' | 'skipped' | 'unavailable' }`),
-`summary` (`errors/warnings/info`, `byRule`, `byWidth`), `durationMs`.
+`widths`, `url`, `sources` (`{ measurement, a11y: 'axe' | 'skipped' | 'unavailable' }` —
+`measurement` is the source's `kind`: `playwright`, `agent-browser`, `cdp`, `harness`, `eval`,
+or `store` for a pre-measured store), `summary` (`errors/warnings/info`, `byRule`, `byWidth`),
+`durationMs`. Every violation carries `element`; a check about two elements joins them
+(`".a[0] + .b[0]"`) and lists both in `elements`. `analyze()` scores by default — the CLI does
+not (`--score`).
 
 **a11y degradation**: omitted + axe installed → runs; omitted + missing → `'unavailable'`
 (silent); explicitly configured + missing → **throws**; no evaluate seam or `a11y: false` →
@@ -91,12 +98,17 @@ interface MeasurementSource {
 - **`CdpSource(client, { height?, settleMs?, loadTimeoutMs? })`** — takes any structural
   `{ send(method, params) }` (chrome-remote-interface, Playwright `CDPSession`, agent-browser).
   Measures by injecting the collector via `Runtime.evaluate` (`returnByValue` + `awaitPromise`).
-- **`EvalSource(evalFn, { setViewport?, open?, settleMs?, widthTolerance? })`** — the
+- **`EvalSource(evalFn, { setViewport?, open?, screenshot?, settleMs?, widthTolerance?, kind? })`** — the
   lowest-friction adapter: wraps a bare `(expression: string) => Promise<unknown>` primitive
   (agent-browser, extensions, bookmarklet hosts). `setViewport`/`open` are optional callbacks;
   without a viewport setter the source verifies the live width instead of lying about it —
-  `currentWidth()` gives you the natural sweep width. String results from text transports are
-  JSON-parsed in `measure()`.
+  `currentWidth()` gives you the natural sweep width. With a setter, the live width is re-read
+  after every resize and a drift beyond `widthTolerance` (default 1px) throws — a resize that
+  silently did not take never mislabels a snapshot. `kind` is what the report names as
+  `sources.measurement` (default `'eval'`; the CLI passes `'agent-browser'`). String results from
+  text transports are JSON-parsed in `measure()`. The window-resizing sources (Playwright, CDP,
+  Eval) wait for `document.fonts.ready` after a resize, so a web font swapping in does not
+  shift the measured geometry.
 - **`sweepSource(source, opts)` / `resweepSource(source, store, opts)`** — the driver-neutral
   sweep loop (scroll support requires the `evaluate` seam). `SourceSweepOptions` makes `url`
   optional: omit it for pre-navigated/attached sources.
@@ -116,7 +128,7 @@ outlines the offending element on hover, and re-measures on resize. `defineOverl
 registers the element without mounting. Both are lazy — safe to import in Node/SSR.
 
 **The IIFE bundle**: `@responsivejs/design/browser-global` is this whole subpath bundled as
-a single ~52 kB script exposing `window.rjs` — droppable into any page via `<script>`,
+a single ~56 kB script exposing `window.rjs` — droppable into any page via `<script>`,
 `page.addScriptTag`, or the `rjs snippet` bookmarklet. No module system needed.
 
 ## `LiveValidator` — realtime observers
@@ -130,8 +142,10 @@ containment and the provenance manifest all included.
 ## Reporters
 
 `formatConsole` · `formatJSON` (serializes score maps correctly) · `formatCompact` (adds
-`E/W/I` counts for unified reports) · `formatSARIF(unified, { toolVersion? })` — SARIF 2.1.0
-for code-scanning CI · `formatContractConsole` / `formatContractCompact` /
+`E/W/I` counts for unified reports) · `formatSARIF(unified, opts?: SarifOptions)` — SARIF 2.1.0
+for code-scanning CI; `SarifOptions` = `{ toolVersion?, artifactUri? }` (`artifactUri`, the
+repo-relative contract path, becomes each result's `physicalLocation` — GitHub code scanning
+requires one to annotate a file) · `formatContractConsole` / `formatContractCompact` /
 `formatContractSARIF` (contract rule ids become SARIF rule ids; the authored `description`
 rides as each rule's `shortDescription` — see [contract](contract.md)) · `toSerializable` ·
 `renderAuditHTML(pages: PageAudit[], { title? })` — one self-contained HTML document per

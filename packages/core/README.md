@@ -35,7 +35,7 @@ import { contrastRatio, meetsAA } from '@responsivejs/core/color';
 
 contains(rect(0, 0, 1280, 800), rect(20, 20, 300, 100)); // → true
 isMonotonicUp(new Map([[320, 16], [768, 18], [1280, 24]])); // → true
-meetsAA(contrastRatio('#333', '#fff'), 16, 400); // → true
+meetsAA(contrastRatio('#333', '#fff')); // → true (4.5:1; pass `true` for large text, 3:1)
 ```
 
 ## Documentation

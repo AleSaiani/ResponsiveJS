@@ -55,8 +55,11 @@ the rest updates via a single shared resize listener, coalesced to one style wri
 - **Utilities** — `static(sel, map)` (CSS-only, throws if JS needed) · `dynamic` · `lazy` ·
   `memo` · `batch` · `debug` · `flush()` · the tagged-template and utility micro-grammars.
 
-Every value accepts `{ container: true }` to bind to the nearest container width instead of
-the viewport (shared `ResizeObserver`; static emission switches `vw` → `cqi`).
+`fluid()` (and `custom()`) take `{ container: true, from, to }` to bind to the nearest
+container width instead of the viewport (shared `ResizeObserver`; static emission switches
+`vw` → `cqi` and `@media` → `@container`). The range is required: without `from`/`to`
+(or a `domain`) the call throws, since a container value spread over the viewport
+breakpoints would barely move.
 
 Named exports of every namespace member exist for tree-shaking-sensitive code (`import {
 fluid, geometry } …`) — they are the same objects. Two are renamed to stay unambiguous:
@@ -77,10 +80,10 @@ fluid, geometry } …`) — they are the same objects. Two are renamed to stay u
   `r$.renderStatic()` (every emission at once). Strict CSP? `r$.configure({ nonce })`.
 - **SPA**: `r$.observe(selector, map)` keeps a selector bound as elements mount and unmount;
   `r$.scope()` groups a component's handles so one `dispose()` releases them all.
-- **No build step**: `dist/global.js` is the whole runtime as an IIFE (~15.5 kB gzip) —
+- **No build step**: `dist/global.js` is the whole runtime as an IIFE (~17 kB gzip) —
   `<script>` it and use `window.r$`. Same API, same CSS-first split.
 - **Cost**: one resize listener, one ResizeObserver, one scroll listener — refcounted, total.
-  ~11 kB gzipped, zero dependencies.
+  ~17 kB gzipped, zero dependencies.
 
 ## Documentation
 

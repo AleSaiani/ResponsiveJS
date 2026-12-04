@@ -1,15 +1,15 @@
 # @responsivejs/cli — the `rjs` command line
 
-The zero-setup surface of r$: point it at any URL and get the full oracle — constraints,
-aesthetic score, a11y — as console output, JSON, or SARIF. Exit codes make it CI- and
+The zero-setup surface of r$: point it at any URL and get the full oracle — constraints and
+a11y, plus the aesthetic score on request (`--score`) — as console output, JSON, or SARIF. Exit codes make it CI- and
 agent-loop-ready: `0` pass, `1` violations, `2` usage/run error.
 
 ```
-rjs analyze <url>              sweep + oracle (constraints + score + a11y)
+rjs analyze <url>              sweep + oracle (constraints + a11y; --score adds the heuristic)
 rjs audit <url>                one-shot HTML report with screenshots
 rjs verify <contract> <url>    execute a design contract against a live page
 rjs record <contract> <url>    measure and pin baseline curves into the contract
-rjs init <url>                 generate a contract from the page's r$ constructs
+rjs init <url>                 generate a contract from the page (+ its r$ constructs)
 rjs snippet                    emit the injectable browser bundle (--bookmarklet)
 rjs doctor                     check drivers and environment readiness
 ```
@@ -27,12 +27,16 @@ rjs doctor                     check drivers and environment readiness
 | `--touch-min` | touch-target minimum px (analyze) | `24` (WCAG AA; platform is 44–48) |
 | `--scroll` | scroll-sweep below-the-fold content | off |
 | `--no-a11y` | skip axe (analyze) | axe runs when available |
-| `--strict` | fail on warnings too (analyze) | errors only |
+| `--score` | also compute the aesthetic score (analyze; a heuristic, so opt-in) | off |
+| `--strict` | fail on warnings too (analyze, verify, audit) | errors only |
 | `--headed` | show the browser window (playwright) | headless |
 | `--vs <url>` | audit a second site side by side (audit) | — |
 | `--crawl` | follow same-origin links (audit) | off |
 | `--max-pages <n>` | crawl limit (audit) | `5` |
 | `--screenshots <dir>` | also write the per-width PNGs to a directory (audit) | embedded only |
+| `--bookmarklet` | emit a `javascript:` URL instead of a `<script>` block (snippet) | off |
+| `-h, --help` | show the help | — |
+| `-v, --version` | show the version | — |
 
 ## Drivers
 
@@ -67,18 +71,25 @@ fixes tabled, provenance owners named. Nothing to install for the reader.
 
 ## `init` — the free regression net
 
-On a page that runs `@responsivejs/runtime`, the constructs *declare* their behavior in the
-provenance manifest. `rjs init <url> -o app.contract.json` turns those declarations into
-rules the oracle verifies: numeric `fluid` on a measurable prop → `monotonic` + `continuous`
-+ a baseline; `ratio` bounds → `proportion`; the page's `r$.breakpoints` → the viewport
-widths — plus the `noOverflow` default. What can't be expressed yet (geometry, sync, tokens,
-element-driven fluids) is listed on stderr, never dropped silently. Then `rjs record` pins
-today's curves and `rjs verify` in CI holds the page to its own declarations. Exits 2 when
-the page has no manifest.
+`rjs init <url> -o app.contract.json` writes a contract for **any** page — the runtime is not
+required. Two sources, composed:
+
+- **The page itself.** The rules that need no construct and no invented selector: nothing
+  overflows (`noOverflow`), links and buttons meet the 24px touch floor, `p`/`h1`/`code` meet
+  AA contrast, `main` is visible — plus `fontSize` baselines for `h1` and `p`. Each rule is
+  written only when the sweep found its element; the ones left out are listed on stderr.
+- **The provenance manifest**, when the page runs `@responsivejs/runtime`: the constructs
+  *declare* their behavior, and init turns the declarations into rules — numeric `fluid` on a
+  measurable prop → `monotonic` + `continuous` + a baseline; `ratio` bounds → `proportion`;
+  the page's `r$.breakpoints` → the viewport widths. What can't be expressed yet (geometry,
+  sync, tokens, element-driven fluids) is listed on stderr, never dropped silently.
+
+Generated rules carry no `severity`, so they gate as errors. Then `rjs record` pins today's
+curves and `rjs verify` in CI holds the page to them. Exit `0` once the contract is written.
 
 ## `snippet` — the oracle without a terminal
 
-`rjs snippet` emits the browser-global bundle (`window.rjs`, ~52 kB) ready to inject:
+`rjs snippet` emits the browser-global bundle (`window.rjs`, ~56 kB) ready to inject:
 
 - default — a paste-ready `<script>` block that mounts the `<rjs-overlay>` badge;
 - `--bookmarklet` — a `javascript:` URL: save it as a bookmark, click it on **any page
@@ -101,7 +112,22 @@ rjs record home.contract.json https://staging.example.com   # pin today's geomet
 rjs verify home.contract.json https://pr-42.example.com     # regressions fail with exit 1
 ```
 
+What `verify` gates on:
+
+- A rule without `severity` is an **error** — the author wrote it to gate. `severity:
+  'warning'` (or `'info'`) opts a rule out of the exit code; `--strict` puts warnings back in
+  (exit 1 unless the report is `clean`).
+- A rule whose selector matched **no element** at any measured width fails as
+  `contract.noTargets` — it validated nothing, usually a typo. (`hidden` is the exception: an
+  absent element is hidden.)
+- A page that does not load (HTTP error, unreachable) exits `2`, not `0`.
+- `record` refuses to write an empty curve (exit 1), and writes back only `baselines[].curve`
+  — the rest of your file, aliases included, is kept as written. `container.harness` is
+  honored, as in `verify`.
+
 ## Programmatic use
 
-Everything the binary does is exported: `main(argv, io?)` (inject `CliIo` for testing),
-`resolveDriver`, `DEFAULT_SELECTORS`.
+The binary's entry and driver resolution are exported: `main(argv, io?)` (inject `CliIo` for
+testing), `defaultIo`, `resolveDriver`, `findAgentBrowser`, `DEFAULT_SELECTORS`. The sweep and
+the verdict themselves live in `@responsivejs/design` (`sweepContract`, `verifyContract`,
+`contractFromPage`) — see the [design reference](./design.md).

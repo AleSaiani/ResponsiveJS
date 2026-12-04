@@ -29,11 +29,17 @@ useGeometry(ref, { wrapped: r$.whenWraps });            // → data-wrapped
 const isDesktop = useBreakpoint('desktop');
 ```
 
-- `deps` follows the `useEffect` convention. Changing them calls `update()` on the **live
-  handle** (properties the new map drops are restored) instead of tearing it down.
+- `deps` decides when the map is re-read, and **defaults to `[]`** — read once, at bind time
+  (an inline map is a new object every render; re-splitting it each render would be waste).
+  Pass the values the map is built from (`[size]`): a change calls `update()` on the **live
+  handle** (properties the new map drops are restored) instead of tearing it down. In
+  `useGeometry` a `deps` change re-creates the construct — geometry has no in-place update.
+- The hooks **follow the element**: one that mounts later, or a ref re-pointed at another
+  node, gets the construct moved to it; unmount releases it.
 - `useViewportWidth`/`useBreakpoint` read through `useSyncExternalStore`, so they are
   concurrent-safe and SSR-safe: the server snapshot is `config().ssrWidth`.
-- StrictMode's double-invocation does not duplicate constructs.
+- StrictMode's double-invocation does not duplicate constructs, and `useBreakpoint` keeps
+  updating after StrictMode's simulated unmount/remount.
 
 ## Vue
 
@@ -42,17 +48,22 @@ const isDesktop = useBreakpoint('desktop');
 const card = ref<HTMLElement | null>(null);
 useResponsive(card, { padding: r$.fluid(12, 24) });
 const isDesktop = useBreakpoint('desktop');
+const gap = r$.fluid(8, 16); // in setup: one value, compared by identity
 </script>
 
 <template>
-    <div ref="card" v-responsive="{ gap: r$.fluid(8, 16) }" />
+    <div ref="card" v-responsive="{ gap }" />
 </template>
 ```
 
 - Pass a `ref(map)` and the handle updates through `watch` when you replace it.
+- The composables follow the element (`flush: 'post'`): a `v-if` that mounts it later or
+  swaps it moves the construct; unmount releases it.
 - Template form: `app.use(responsivePlugin)` registers `v-responsive` globally, or import
   `vResponsive` into a component's `directives`. The directive owns the handle across mount,
-  update and unmount.
+  update and unmount. It fires on every re-render, but calls `update()` only when a value
+  changed — compared by identity, so create values in `setup()` (`const gap = fluid(8, 16)`);
+  a `fluid()` call written in the template is a new value each render.
 
 ## Angular
 
@@ -68,8 +79,12 @@ export class CardComponent {
     readonly isDesktop = injectBreakpoint('desktop'); // Signal<boolean>
 
     constructor() {
+        // afterNextRender is NOT an injection context: inject* would throw NG0203 there.
+        // Capture DestroyRef here, use the create* twin inside.
+        const destroyRef = inject(DestroyRef);
         afterNextRender(() => {
-            injectResponsive(this.card().nativeElement, { padding: r$.fluid(12, 24) });
+            const padding = createResponsive(this.card().nativeElement, { padding: r$.fluid(12, 24) });
+            destroyRef.onDestroy(() => padding.destroy());
         });
     }
 }

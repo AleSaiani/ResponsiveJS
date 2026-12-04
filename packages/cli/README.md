@@ -10,12 +10,12 @@ npx @responsivejs/cli analyze https://example.com -w 320,768,1280
 The binary is **`rjs`**. Exit codes: `0` pass, `1` violations, `2` usage/run error.
 
 ```
-rjs analyze <url>              sweep + oracle (constraints + aesthetic score + a11y)
+rjs analyze <url>              sweep + oracle (constraints + a11y; --score adds the heuristic)
 rjs audit <url>                one-shot self-contained HTML report with screenshots
                                (--crawl same-origin pages, --vs competitor)
 rjs verify <contract> <url>    execute a design contract against a live page
 rjs record <contract> <url>    measure and pin baseline curves into the contract
-rjs init <url>                 generate a contract from the page's r$ constructs
+rjs init <url>                 generate a contract from the page (and its r$ constructs, if any)
 rjs snippet                    emit the injectable browser bundle (--bookmarklet)
 rjs doctor                     check drivers and environment readiness
 ```
@@ -39,6 +39,9 @@ Output formats: branded console report, `--format json`, `--format sarif` (code 
 rjs record home.contract.json https://staging.example.com   # pin today's geometry
 rjs verify home.contract.json https://pr-42.example.com     # regressions exit 1
 ```
+
+A rule without `severity` gates as an error; a selector that matches nothing fails as
+`contract.noTargets`; `--strict` fails on warnings too.
 
 Full reference: [docs/api/cli.md](https://github.com/AleSaiani/ResponsiveJS/blob/main/docs/api/cli.md) ·
 License: MPL-2.0

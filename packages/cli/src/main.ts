@@ -46,7 +46,7 @@ Commands:
                              (--crawl same-origin pages, --vs competitor)
   verify <contract> <url>    Execute a design contract against a live page
   record <contract> <url>    Measure and pin baseline curves into the contract
-  init <url>                 Generate a contract from the page's r$ constructs
+  init <url>                 Generate a contract from the page (+ its r$ constructs)
   snippet                    Emit the injectable browser bundle
                              (<script> block, or --bookmarklet URL)
   doctor                     Check drivers and environment readiness

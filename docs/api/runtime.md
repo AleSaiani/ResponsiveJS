@@ -2,7 +2,8 @@
 
 The authoring half: reactive `value = f(width)`, CSS-first. Depends only on
 `@responsivejs/core`. Subpaths: `/signals`, `/curves`, `/layout`, `/typography`, `/geometry`
-(everything is also re-exported from the root).
+(everything is also re-exported from the root — except `/signals`' `batch`, which the root
+exports as `batchWrites`).
 
 **The entry point is `r$`** — one callable namespace carrying the everyday authoring surface
 (`r$.fluid`, `r$.tokens`, `r$.geometry`, `r$.whenWraps`, `r$.breakpoints`, `r$.sync`, …), so
@@ -10,8 +11,9 @@ the editor's autocomplete is the API browser. `responsive` is an alias of the sa
 historical name). Precisely: every `r$` member exists, plus root named exports for the same
 functions and for the lower layers. The namespace is a **superset of the authoring surface**:
 transforms, curve sugar, `layout`/`typography` helpers and the measurement signals are all on
-`r$.` too. Only module-level internals (`emitCSS`, `injectStyle`, `registerProvenance`) stay
-named-export-only.
+`r$.` too. Named-export-only: the signal primitives (`state`, `computed`, `effect`,
+`subscribe`, `untrack`) and the module-level internals (`emitCSS`, `injectStyle`,
+`registerProvenance`).
 New to the runtime? Start from the [guide](../guides/runtime.md), not this reference.
 
 ## `r$()` — apply styles
@@ -44,7 +46,7 @@ the container; with `r$.static()` alone, declaring the container is on you).
 
 | Member | Meaning |
 | --- | --- |
-| `r$.configure({ breakpoints, defaultUnit='px', useMediaQueries=true, debug, ssrWidth=1024, nonce })` | Change the config (itself reactive — **both** halves of every construct re-emit). `nonce` is copied onto every injected `<style>` for strict CSP. |
+| `r$.configure({ breakpoints, defaultUnit='px', useMediaQueries=true, debug, ssrWidth=1024, nonce, rootFontSize=16 })` | Change the config (itself reactive — **both** halves of every construct re-emit). `nonce` is copied onto every injected `<style>` for strict CSP. `rootFontSize` (px) converts a `rem` value's slope into the `vw` term of its `clamp()` — set it when your root font is not 16px. |
 | `r$.config(): ResolvedConfig` | Read the config in force (frozen copy). |
 | `r$.breakpoints({ mobile: 320, … } as const)` | Define named breakpoints — returns the [typed API](#typed-breakpoints). |
 | `r$.tokens({ '--space-md': fluid(8, 16) })` | [Token bridge](#tokens--fluid-custom-properties): fluid custom properties on `:root`. |
@@ -85,6 +87,18 @@ silent and reads as "the library does nothing", so it is a construction-time err
 
 String interpolation requires **structural congruence** (same tokens, literals, units — bare `0`
 inherits the other side's unit) and throws a descriptive error otherwise. No fuzzy matching.
+
+Static or JS, by unit: only `px` and `rem` (slope converted with `rootFontSize`) compile to
+`clamp()`; every other unit — `em`, `%`, `ch`, `vw`, angles, unitless — stays on the JS path.
+Errors at the call site, never a silent wrong value:
+
+- `from >= to` (an empty or inverted domain) throws;
+- a color endpoint that does not parse throws (the low-level `parseColor` falls back to black;
+  `tryParseColor` from `@responsivejs/core/color` returns `null` instead);
+- `fluid([…], { curve: 'exponential' | 'logarithmic' })` throws — those curves need two
+  endpoints;
+- a conditional whose branches mix container-bound and viewport-bound values throws: one value
+  has one driving width.
 
 ### Conditionals
 
@@ -226,12 +240,12 @@ consumer writing to one would desynchronize every other consumer of the same ele
 
 ## Named imports ↔ the namespace
 
-`r$.x` and the named import are the same function — the namespace is a convenience, not a
-wrapper. Import names differ in a few places where the bare word would be too generic:
+`r$.<name>` and the named import are the same function — the namespace is a convenience, not
+a wrapper. Import names differ in a few places where the bare word would be too generic:
 
 | Named import | Namespace | |
 | --- | --- | --- |
-| `applyResponsive` | `r$()` | apply a style map |
+| `responsive` | `r$()` | apply a style map — `responsive` IS `r$`, the historical name |
 | `applyDynamic` | `r$.dynamic` | skip the static split, drive everything from JS |
 | `staticCSS` | `r$.static` | emit + inject the stylesheet, returns `{ css, dispose }` |
 | `applyUtilities` | `r$.apply` | the utility grammar below |
@@ -250,13 +264,14 @@ Everything else is spelled the same in both forms.
 value is easier to write inline than to declare:
 
 ```typescript
-r$.apply('.card', 'text-fluid-sm-2xl p-fluid-12-32 bg-fluid-slate50-slate200');
+r$.apply('.card', 'text-fluid-sm-2xl p-fluid-12-32 bg-fluid-#f8fafc-#e2e8f0');
 ```
 
 Grammar: `{alias}-fluid-{from}-{to}`, where `alias` is `text` · `p` · `m` · `gap` · `bg` ·
 `color`. Sizes accept the named scale (`xs sm base lg xl 2xl 3xl`) or raw numbers; colours
-accept hex or the named set. Anything it cannot parse throws naming the grammar — no silent
-partial application. `parseUtilities(spec)` returns the map instead of applying it, so you can
+accept hex or the CSS basic names (`white`, `black`, `red`, `navy`, `teal`, … — the error
+lists them all), not Tailwind's palette (`slate50` throws). Anything it cannot parse throws
+naming the grammar — no silent partial application. `parseUtilities(spec)` returns the map instead of applying it, so you can
 merge it with hand-written declarations.
 
 ## Emission
@@ -269,7 +284,7 @@ formula: `slope = (max−min)/(vMax−vMin)`, `intercept = min − slope·vMin` 
 
 ## No build step
 
-`@responsivejs/runtime/global` is the whole runtime as one IIFE (~15.5 kB gzip). Drop it in
+`@responsivejs/runtime/global` is the whole runtime as one IIFE (~17 kB gzip). Drop it in
 with a `<script>` and `window.r$` is the same callable namespace — nothing else changes, the
 CSS-first split included:
 
@@ -295,6 +310,10 @@ r$.tokens({ '--space-m': r$.fluid(16, 24) });     // tokens().css likewise
 const sheet = r$.renderStatic();                   // …or every emission at once
 // → inline `sheet` into <head> and the page is correct BEFORE any JS runs
 ```
+
+The emission registry is **module state**, shared by everything rendered in the process. On a
+server handling several requests, dispose each request's handles after reading its sheet (or
+read each handle's own `css`) — otherwise one request's stylesheet carries the previous ones.
 
 Under a strict Content-Security-Policy pass `r$.configure({ nonce })`: every injected
 `<style>` carries it.

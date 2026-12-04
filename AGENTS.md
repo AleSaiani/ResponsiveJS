@@ -16,13 +16,15 @@ npx @responsivejs/cli analyze https://localhost:3000 -w 320,768,1280 -f json
 ```
 
 - Exit `0` = pass, `1` = violations, `2` = usage/run error. Gate on the exit code.
-- `-f json` gives `{ violations, fixes, scores, summary }`. Each violation has `rule`,
+- `-f json` gives `{ pass, clean, violations, fixes, summary }` (`scores` only with `--score`). Each violation has `rule`,
   `element` (selector), `width`, `detail`, `severity`; many carry a structured `fix`
   (`{ selector, property, value, reason }`) — apply those first, then re-run.
 - Drivers resolve automatically: Playwright if installed, else
   [agent-browser](https://github.com/vercel-labs/agent-browser). Force with
   `-d agent-browser` to audit live URLs with nothing installed in the project.
 - `-f sarif` for code-scanning pipelines. `--strict` to chase warnings too.
+- A contract rule without `severity` is an error; a selector that matches nothing fails as
+  `contract.noTargets` — a green run always measured something.
 
 ## Contracts: your task description
 

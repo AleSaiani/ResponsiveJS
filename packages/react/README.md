@@ -25,7 +25,7 @@ function Card() {
 
 | Hook | What it owns |
 | --- | --- |
-| `useResponsive(ref, map, deps?)` | A style map on the ref'd element. Changing `deps` calls `update()` on the live handle (dropped properties are restored) instead of recreating it. |
+| `useResponsive(ref, map, deps?)` | A style map on the ref'd element. `deps` defaults to `[]` (the map is read once); pass the values it is built from and a change calls `update()` on the live handle (dropped properties are restored). |
 | `useGeometry(ref, states, deps?)` | Geometry data-attributes on the ref'd element. |
 | `useTokens(map, deps?)` | A token scale for the component's lifetime. |
 | `useScope()` | A scope you can `add()` any handle to; everything disposes on unmount. |

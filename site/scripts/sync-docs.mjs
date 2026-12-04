@@ -11,7 +11,7 @@
  */
 
 import { readdir, readFile, writeFile, mkdir, rm } from 'node:fs/promises';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, posix, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -27,14 +27,18 @@ async function* walk(dir) {
     }
 }
 
-/** Rewrite one markdown link target. `depth` = how deep the file sits. */
-function rewriteTarget(target) {
+/**
+ * Rewrite one markdown link target of the page at `rel` (its path inside
+ * docs/). A target is resolved against the page's own folder: `../tutorial.md`
+ * from guides/ is a docs page, `../../packages/x` leaves docs/ for the repo.
+ */
+function rewriteTarget(target, rel) {
     if (/^(https?:|mailto:|#)/.test(target)) return target;
 
-    // Anything that climbs out of docs/ points at the repository.
-    const escapes = target.match(/^(\.\.\/)+/);
-    if (escapes && !target.startsWith('../api/') && !target.startsWith('../guides/') && !target.startsWith('../agents/')) {
-        return `${REPO}/${target.replace(/^(\.\.\/)+/, '')}`;
+    const resolved = posix.normalize(posix.join('docs', posix.dirname(rel), target));
+    if (!resolved.startsWith('docs/')) {
+        // Anything that climbs out of docs/ points at the repository.
+        return `${REPO}/${resolved}`;
     }
 
     // README.md is the directory index; other .md links become clean URLs.
@@ -54,7 +58,7 @@ async function main() {
         await mkdir(dirname(outPath), { recursive: true });
 
         const source = await readFile(file, 'utf8');
-        const rewritten = source.replace(/\]\(([^)]+)\)/g, (_, target) => `](${rewriteTarget(target)})`);
+        const rewritten = source.replace(/\]\(([^)]+)\)/g, (_, target) => `](${rewriteTarget(target, rel)})`);
         await writeFile(outPath, rewritten, 'utf8');
         count++;
     }

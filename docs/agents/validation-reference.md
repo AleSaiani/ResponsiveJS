@@ -8,17 +8,18 @@ Exact shapes and decision rules for driving r$ programmatically. Human-oriented 
 ```
 rjs analyze <url>  [-d auto|playwright|agent-browser] [-w 320,768,1280] [-s "main,.card"]
                    [-f console|json|sarif] [-o file] [--no-a11y] [--strict] [--scroll]
-                   [--touch-min 24] [--height 900]
-rjs verify  <contract.json> <url>  [same driver/format/out flags]
+                   [--touch-min 24] [--height 900] [--score]
+rjs verify  <contract.json> <url>  [same driver/format/out flags] [--strict]
 rjs record  <contract.json> <url>  [-o other.json]
-rjs init    <url>  [-o contract.json]   # generate a contract FROM the page's constructs
+rjs init    <url>  [-o contract.json]   # generate a contract FROM the page (+ its constructs, if any)
 rjs audit   <url>  [--vs url] [--crawl] [--max-pages n] [--screenshots dir] [-o report.html]
                                    # human-facing HTML report — prefer analyze -f json for loops
 rjs doctor                         # environment readiness: exit 0 = a driver is usable
 ```
 
 Exit codes — gate on these: `0` pass · `1` violations · `2` usage/run error (bad args, missing
-driver, invalid contract). `--strict` makes analyze exit 1 on warnings/info too.
+driver, invalid contract, a page that answered an HTTP error). `--strict` gates on `clean`
+instead of `pass`: analyze and audit then exit 1 on warnings and info, verify on warnings.
 
 ## UnifiedReport (analyze -f json)
 
@@ -29,12 +30,17 @@ driver, invalid contract). `--strict` makes analyze exit 1 on warnings/info too.
     "total": 46, "passed": 39, "failed": 7,   // failed counts CHECKS (can be < violations.length;
                                               // one check may carry several violations). Never negative.
     "widths": [320, 1280],
-    "sources": { "measurement": "playwright|agent-browser|eval|cdp|store", "a11y": "axe|skipped|unavailable" },
+    "url": "https://example.com",   // the page swept (absent when analyzing a ready-made store)
+    "sources": { "measurement": "playwright", // the driver that measured: playwright | agent-browser |
+                                              // cdp | harness | eval (or EvalSource kind) | store
+                 "a11y": "axe|skipped|unavailable" },
     "summary": { "errors": 7, "warnings": 0, "info": 0, "byRule": {"noOverflow": 1}, "byWidth": {"320": 3} },
     "violations": [ /* Violation[] — see below */ ],
     "fixes": [ /* Fix[] — ONLY kind:'exact' entries, deduped by (selector, property)
                   across widths. Safe to apply verbatim, no parsing needed. */ ],
     "scores": { "average": { "overall": 0.57, /* +17 metrics 0..1 */ }, "perWidth": {} },
+                            // CLI: present only with --score (a heuristic, never a gate);
+                            // library analyze(): on by default, `score: false` drops it
     "manifest": [ /* ProvenanceEntry[] — present when the page runs @responsivejs/runtime:
                      {id, construct, target, behavior[], source?, config?} — what controls the
                      page. config is the SERIALIZED declaration (e.g. {fontSize: {value:'fluid',
@@ -49,11 +55,14 @@ driver, invalid contract). `--strict` makes analyze exit 1 on warnings/info too.
 ```jsonc
 {
     "rule": "noOverflow",          // or "axe:<id>", "score.<metric>", "baseline"
-    "element": ".card[0]",         // selector[index]
+    "element": ".card[0]",         // selector[index] — always present; a two-element check
+                                   // joins them: ".a[0] + .b[0]"
+    "elements": [".a[0]", ".b[0]"], // the elements of a group check (sameHeight, contains, …)
     "width": 320,                  // px where it was measured
     "detail": "right=496 > viewport=320",
     "severity": "error|warning|info",   // MISSING severity counts as error
     "expected": 320, "actual": 496,     // when numeric
+    "suggestion": "Increase …",    // prose hint — fix is the structured one, prefer it
     "fix": { "selector": ".card", "property": "max-width", "value": "100%", "reason": "…",
              "kind": "exact" },     // exact = apply `selector { property: value }` verbatim;
                                     // heuristic = direction only (value may be a placeholder);
@@ -110,17 +119,20 @@ CSS for these.
    runtime-patch, without the precomputed change.
 5. Re-run. Stop at exit 0. Never claim success without the exit code.
 6. Contract mode, after an APPROVED visual change: `rjs record` re-pins baselines.
-7. On a page with constructs but NO contract yet: `rjs init <url> -o app.contract.json`
-   generates one FROM the manifest (fluid → monotonic+continuous+baseline, ratio →
-   proportion, breakpoints → viewport widths; stderr lists what could not be expressed),
-   then `rjs record` pins the curves.
+7. On a page with NO contract yet: `rjs init <url> -o app.contract.json` generates one —
+   from the page (noOverflow, touch targets, contrast, visible main, fontSize baselines; only
+   for elements that exist) and, when the page runs the runtime, from the manifest too
+   (fluid → monotonic+continuous+baseline, ratio → proportion, breakpoints → viewport widths).
+   stderr lists what was left out. Then `rjs record` pins the curves.
 
 ## ContractReport (verify -f json)
 
 ```jsonc
 {
     "contract": { "name": "home", "version": 1 },
-    "pass": true, "total": 6, "passed": 6, "failed": 0,
+    "pass": true,           // no error-severity violation (default exit gate)
+    "clean": true,          // no error or warning — info allowed (--strict gate)
+    "total": 6, "passed": 6, "failed": 0,
     "rules": [ { "ruleId": "no-bleed", "assert": "noOverflow", "pass": true, "checks": 3,
                  "skipped": false, "violations": [] } ],
     "violations": [ /* Violation + ruleId + ruleDescription */ ],
@@ -138,7 +150,8 @@ CSS for these.
     "selectors": { "sidebar": ".app-sidebar" },          // $sidebar aliases in args
     "designSystem": { "profile": "material-design-3" },  // apple-hig | fluent-ui-2 | inline config
     "rules": [
-        { "assert": "noOverflow", "description": "why this matters", "severity": "error",
+        { "assert": "noOverflow", "description": "why this matters", "severity": "warning",
+                                    // omit severity = error: an authored rule gates
           "when": { "max": 767 }, "id": "stable-id" }
     ],
     "score": [{ "min": 0.6 }],
@@ -151,9 +164,11 @@ JSON Schema (validate before use):
 Unknown assert names / args fail at load with did-you-mean suggestions.
 
 Guarantees: selector-less (global) rules like `noOverflow` sweep a landmark default set —
-a contract of only global rules still measures real elements. A run that performed ZERO
-checks never passes: it fails with a `contract.noChecks` error violation. Treat that as
-"my targets don't exist on this page", not as success.
+a contract of only global rules still measures real elements. A rule whose selector matched
+NO element at any measured width fails with a `contract.noTargets` violation (error unless the
+rule says otherwise; `hidden` excepted — absence is its pass). A run that performed ZERO checks
+never passes: `contract.noChecks`. Treat both as "my targets don't exist on this page" (often a
+selector typo), never as success.
 
 ## The 27 constraints
 

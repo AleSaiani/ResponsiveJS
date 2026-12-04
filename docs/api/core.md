@@ -64,7 +64,8 @@ type EasingName = 'linear' | 'ease' | 'ease-in' | 'ease-out' | 'ease-in-out';
 
 | Function | Meaning |
 | --- | --- |
-| `parseColor(css): RGBA` | hex (3/6/8), `rgb()`/`rgba()` (comma + modern), `hsl()`, `oklch()`, `transparent`. Fallback: opaque black. |
+| `tryParseColor(css): RGBA \| null` | hex (3/4/6/8), `rgb()`/`rgba()` (comma + modern, numbers or `%`), `hsl()` (`deg` accepted), `oklch()` (L as number or `%`), `transparent`. Out-of-range channels are clamped. Anything else — named colors included — is `null`. |
+| `parseColor(css): RGBA` | Same grammar; what does not parse falls back to opaque black. Prefer `tryParseColor` when the input is not yours. |
 | `relativeLuminance(rgba)` | WCAG 2.1 relative luminance. |
 | `contrastRatio(fg, bg): number` | 1–21, alpha-blended. |
 | `meetsAA(ratio, largeText=false)` / `meetsAAA` | 4.5/3 and 7/4.5 thresholds. |

@@ -34,8 +34,10 @@ const isDesktop = useBreakpoint('desktop');            // reactive boolean
 | `useViewportWidth()` | `ShallowRef<number>` tracking the width hub. |
 | `useBreakpoint(name \| px)` | `ShallowRef<boolean>` for a `min-width` match. |
 
-Template form: `app.use(responsivePlugin)` then `v-responsive="{ fontSize: fluid(14, 24) }"`
-(or import `vResponsive` locally). The directive owns the handle across mount, update and unmount.
+Template form: `app.use(responsivePlugin)` then `v-responsive="{ fontSize: size }"` with
+`const size = fluid(14, 24)` in `setup()` (or import `vResponsive` locally). The directive owns
+the handle across mount, update and unmount, and updates only when a value changes — by
+identity, so a `fluid()` call written in the template would be a new value every render.
 
 Docs: [runtime guide](https://github.com/AleSaiani/ResponsiveJS/blob/main/docs/guides/runtime.md) ·
 License: MPL-2.0

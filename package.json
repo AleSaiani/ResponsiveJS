@@ -13,6 +13,7 @@
         "test:e2e": "vitest run --config vitest.e2e.config.ts",
         "typecheck": "tsc -p tsconfig.json",
         "lint": "eslint .",
+        "docs:check": "node scripts/docs-check/index.mjs",
         "format": "prettier --write \"packages/*/{src,tests}/**/*.ts\" \"*.{md,json,ts,mjs}\"",
         "changeset": "changeset",
         "version": "changeset version",
