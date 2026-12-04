@@ -13,7 +13,7 @@ express, and *verify* the rendered result at every width with an exit code your 
 📖 **[responsivejs.com](https://responsivejs.com)** — docs, live demos and the API reference.
 Everything is also in [`docs/`](docs/README.md), which is where the site reads it from.
 
-> ### 🚧 Alpha — `1.0.0-alpha.0`
+> ### 🚧 Alpha — `1.0.0-alpha`
 >
 > The version number says where the API is heading; **alpha** says it has not met real users
 > yet. The **verification half is the mature one** — it runs in this repository's own CI against
@@ -114,7 +114,7 @@ None of those are visible in a screenshot review. All of them are one exit code 
 | [`@responsivejs/react`](packages/react) · [`/vue`](packages/vue) · [`/angular`](packages/angular) | Lifecycle bindings. The declaration is identical in all three. |
 | [`devtool`](packages/devtool) | Chrome extension: width sweep, per-property `f(width)` inspector, element picker, contract recorder. Loaded unpacked. |
 
-ESM-only · zero runtime dependencies · Node ≥ 20.19 · Playwright and axe-core are optional peers
+ESM-only · zero runtime dependencies · Node ≥ 22.12 · Playwright and axe-core are optional peers
 of `design`.
 
 ## Documentation
@@ -162,7 +162,7 @@ contracts; the `rjs` CLI; React / Vue / Angular bindings; the DevTools extension
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Node ≥ 20.19 and pnpm. `pnpm test` runs 669 unit tests;
+See [CONTRIBUTING.md](CONTRIBUTING.md). Node ^22.22.3, ^24.15 or ≥ 26 and pnpm. `pnpm test` runs 669 unit tests;
 `pnpm test:e2e` runs 32 against real Chromium.
 
 ## License

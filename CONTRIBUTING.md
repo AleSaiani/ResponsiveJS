@@ -4,7 +4,7 @@ Thanks for your interest! This document covers the practical side of contributin
 
 ## Setup
 
-Requirements: **Node ≥ 20.19** and **pnpm** (`corepack enable` gives you the pinned version).
+Requirements: **Node ^22.22.3, ^24.15 or ≥ 26** (what Angular 22, a dev dependency, supports) and **pnpm** (`corepack enable` gives you the pinned version).
 
 ```bash
 git clone https://github.com/AleSaiani/ResponsiveJS.git
@@ -36,8 +36,7 @@ development.
    ```
 
    Pick the packages and semver bump; write a short, user-facing description. Docs/CI-only changes
-   don't need one. The Changesets CLI supports Node ^22.11, ^24 or ≥ 26, so this step needs a newer
-   Node than the rest of the workspace.
+   don't need one.
 
 4. Open a pull request. Keep it focused — one concern per PR.
 

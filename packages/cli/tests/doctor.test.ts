@@ -19,7 +19,7 @@ function makeIo() {
 
 function probes(overrides: Partial<DoctorProbes>): DoctorProbes {
     return {
-        nodeVersion: () => '22.1.0',
+        nodeVersion: () => '22.12.0',
         playwright: async () => null,
         agentBrowser: () => null,
         ...overrides,
@@ -38,7 +38,7 @@ describe('rjs doctor', () => {
         );
         expect(code).toBe(0);
         const text = out.join('\n');
-        expect(text).toContain('✓ node 22.1.0');
+        expect(text).toContain('✓ node 22.12.0');
         expect(text).toContain('✓ playwright — chromium installed');
         expect(text).toContain('✓ agent-browser');
         expect(text).toContain('-d auto will use playwright');
@@ -72,7 +72,7 @@ describe('rjs doctor', () => {
 
     it('old node is flagged', async () => {
         const { io, out } = makeIo();
-        await runDoctor(io, probes({ nodeVersion: () => '18.20.0' }));
-        expect(out.join('\n')).toContain('✗ node 18.20.0 — 20.19+ required');
+        await runDoctor(io, probes({ nodeVersion: () => '20.19.0' }));
+        expect(out.join('\n')).toContain('✗ node 20.19.0 — 22.12+ required');
     });
 });

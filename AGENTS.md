@@ -53,6 +53,6 @@ baseline curves so the next verify has a fresh reference.
 
 ## Working on this repo
 
-Node ≥ 20.19, pnpm. `pnpm typecheck && pnpm lint && pnpm test && pnpm build` must stay green;
+Node ^22.22.3, ^24.15 or ≥ 26, pnpm. `pnpm typecheck && pnpm lint && pnpm test && pnpm build` must stay green;
 e2e via `pnpm test:e2e` (needs Playwright chromium; agent-browser tests skip when absent).
 See [CONTRIBUTING.md](CONTRIBUTING.md).
