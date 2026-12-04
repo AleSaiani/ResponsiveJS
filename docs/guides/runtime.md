@@ -309,7 +309,10 @@ every emission so far, ready to inline into `<head>` so the page is correct befo
 runs. `r$.static(selector, map)` is the strict variant: it returns `{ css, dispose }` and
 throws — on purpose — if the map contains anything that would silently need JS. Geometry
 attributes appear on hydration. Under a strict CSP, `r$.configure({ nonce })` puts the nonce
-on every injected `<style>`.
+on every injected `<style>`. The sheet is safe to inline even when values come from data: a
+`</` inside a value is emitted as the equivalent `<\/`, so nothing can close the `<style>`.
+"Below a breakpoint" compiles to the range syntax `(width < 768px)` — exactly what the JS half
+means, fractional container widths included (Chrome 104+, Firefox 63+, Safari 16.4+).
 
 ## Customizing, extending, seeing inside
 

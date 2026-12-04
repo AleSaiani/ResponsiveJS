@@ -153,6 +153,14 @@ describe('degenerate ranges and units (A1, A7, A12)', () => {
         expect(fluid(1, 2, 'rem').toStatic(CTX)?.declaration).toBe('clamp(1rem, calc(0.8rem + 1.25vw), 2rem)');
     });
 
+    it('one configured breakpoint is no width range: fluid() refuses at the call site, not halfway', () => {
+        configure({ breakpoints: [768] });
+        expect(() => fluid(16, 32)).toThrow(/at least two breakpoints/);
+        expect(() => fluid([8, 16, 24])).toThrow(/at least two breakpoints/);
+        // an explicit range does not need the configured one
+        expect(fluid(16, 32, { from: 320, to: 1440 }).resolve(880)).toBeCloseTo(24, 5);
+    });
+
     it('rootFontSize must be a positive px number', () => {
         expect(() => configure({ rootFontSize: 0 })).toThrow(/rootFontSize/);
         expect(() => configure({ rootFontSize: Number.NaN })).toThrow(/rootFontSize/);

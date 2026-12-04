@@ -162,7 +162,7 @@ function switchValue(
                 if (other === null || aboveOrEqual === undefined) {
                     // No fallback ⇒ the value must NOT leak above the threshold:
                     // emit it max-width-guarded instead of as a global declaration.
-                    return { mediaBlocks: scoped([{ max: w - 1, declaration: matched }], container) };
+                    return { mediaBlocks: scoped([{ below: w, declaration: matched }], container) };
                 }
                 return {
                     declaration: matched,
@@ -213,7 +213,7 @@ export const breakpoint = {
                 const inRange = staticBranch(value, ctx);
                 const outside = staticBranch(otherwise, ctx);
                 if (inRange === null || (otherwise !== undefined && outside === null)) return null;
-                const blocks = scoped([{ min: bpWidth(lo), max: bpWidth(hi) - 1, declaration: inRange }], container);
+                const blocks = scoped([{ min: bpWidth(lo), below: bpWidth(hi), declaration: inRange }], container);
                 return otherwise !== undefined && outside !== null
                     ? { declaration: outside, mediaBlocks: blocks }
                     : { mediaBlocks: blocks };

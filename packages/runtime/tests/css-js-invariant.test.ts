@@ -76,6 +76,8 @@ const CASES: Case[] = [
         make: () => breakpoint.between(500, 1000, fluid(1, 2, 'rem'), 12),
         static: true,
     },
+    { name: 'below: no fallback', prop: 'fontSize', make: () => breakpoint.below(768, fluid(1, 2, 'rem')), static: true },
+    { name: 'between: no fallback', prop: 'fontSize', make: () => breakpoint.between(500, 1000, 20), static: true },
     { name: 'whenInRange: rem branch', prop: 'fontSize', make: () => whenInRange(400, 900, fluid(1, 2, 'rem'), 10), static: true },
     { name: 'translateX rem', prop: 'transform', make: () => translateX(fluid(0, 2, 'rem')), static: true },
     { name: 'translate px', prop: 'transform', make: () => translate(fluid(0, 100), 10), static: true },
@@ -98,7 +100,8 @@ const TOKEN_CASES: Omit<Case, 'prop'>[] = [
     { name: 'token exponential rem (JS)', make: () => fluid(1, 2, { unit: 'rem', curve: 'exponential' }), static: false },
 ];
 
-const WIDTHS = [320, 500, 767, 768, 1000, 1024, 1300, 1440, 1920, 2400];
+// fractional widths just below a threshold: container boxes are not integers
+const WIDTHS = [320, 500, 767, 767.5, 768, 999.5, 1000, 1023.5, 1024, 1300, 1440, 1920, 2400];
 const containerOf = (vw: number) => Math.round(vw * 0.55);
 
 let ro: ReturnType<typeof installResizeObserverStub>;
@@ -135,13 +138,11 @@ async function jsDeclaration(c: Case, env: CssEnv): Promise<string> {
     return value;
 }
 
-/** The static half: the cascaded stylesheet value, or null if the value stays JS-driven. */
+/** The static half: the cascaded stylesheet value ('' when no rule applies), or null if the value stays JS-driven. */
 function cssDeclaration(c: Case, env: CssEnv): string | null {
     const { css, dynamicRest } = emitCSS('.x', { [c.prop]: c.make() });
     if (c.prop in dynamicRest) return null;
-    const value = cascade(parseEmitted(css, '.x'), toKebab(c.prop), env);
-    if (value === undefined) throw new Error(`no cascaded value for ${c.prop} in:\n${css}`);
-    return value;
+    return cascade(parseEmitted(css, '.x'), toKebab(c.prop), env) ?? '';
 }
 
 describe('CSS↔JS invariant — element styles', () => {
@@ -152,6 +153,12 @@ describe('CSS↔JS invariant — element styles', () => {
             for (const vw of WIDTHS) {
                 const env: CssEnv = { vw, cqi: containerOf(vw), root: 16 };
                 const js = await jsDeclaration(c, env);
+                // a branch without fallback: outside it NEITHER half may set the property
+                const unset = cssDeclaration(c, env);
+                if (unset === '' || (js === '' && unset !== null)) {
+                    if (unset !== js) failures.push(`@${vw}/${env.cqi}: css '${unset}' vs js '${js}': one half sets the property, the other does not`);
+                    continue;
+                }
                 let jsNorm;
                 try {
                     jsNorm = normalizeDeclaration(js, env);

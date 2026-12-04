@@ -30,6 +30,44 @@ describe('toKebab / declarationValue', () => {
             expect(UNITLESS.has(p), p).toBe(true);
         }
     });
+
+    it('keeps custom property names as written: they are case-sensitive', () => {
+        expect(toKebab('--gapSize')).toBe('--gapSize');
+        expect(emitCSS(':root', { '--gapSize': fluid(8, 16) }).css).toContain('--gapSize: clamp(');
+    });
+
+    it('a value cannot close the <style> a server inlines it into', () => {
+        const { css } = emitCSS('.bio', { content: '"</style><script>alert(1)</script>"' });
+        expect(css).not.toMatch(/<\/style/i);
+        expect(css).toContain('content: "<\\/style><script>alert(1)<\\/script>";');
+        // the range syntax stays intact
+        expect(emitCSS('.x', { display: breakpoint.below(768, 'block') }).css).toContain('(width < 768px)');
+    });
+
+    it('a number on a grid line, a count or an SVG opacity gets no unit (2px there is invalid CSS)', () => {
+        const { css } = emitCSS('.x', {
+            gridColumn: breakpoint.below(768, 1, 2),
+            gridRowStart: 3,
+            animationIterationCount: 3,
+            WebkitLineClamp: 3,
+            fillOpacity: 0.5,
+            strokeOpacity: 0.5,
+            tabSize: 4,
+        });
+        for (const decl of [
+            'grid-column: 2;',
+            'grid-column: 1;',
+            'grid-row-start: 3;',
+            'animation-iteration-count: 3;',
+            '-webkit-line-clamp: 3;',
+            'fill-opacity: 0.5;',
+            'stroke-opacity: 0.5;',
+            'tab-size: 4;',
+        ]) {
+            expect(css, decl).toContain(decl);
+        }
+        expect(css).not.toMatch(/: [\d.]+px;/);
+    });
 });
 
 describe('emitCSS — split correctness', () => {

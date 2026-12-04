@@ -33,7 +33,16 @@ export interface StaticEmission {
      * @media, or by @container when `container` is set — the query must
      * measure the same width the value resolves against.
      */
-    mediaBlocks?: { min?: number; max?: number; container?: boolean; declaration: string }[];
+    mediaBlocks?: {
+        /** inclusive: width >= min */
+        min?: number;
+        /** inclusive: width <= max */
+        max?: number;
+        /** exclusive: width < below — what `width < breakpoint` means, fractional widths included */
+        below?: number;
+        container?: boolean;
+        declaration: string;
+    }[];
 }
 
 /** Cross-element domain: the value follows ANOTHER element's width. */
@@ -137,7 +146,16 @@ function assertContainerDomain(opts: FluidOpts | undefined, call: string): void 
 
 export function domainOf(opts?: FluidOpts): Domain {
     const d = configDomain();
-    if (opts?.from === undefined && opts?.to === undefined) return d;
+    if (opts?.from === undefined && opts?.to === undefined) {
+        if (!(d.min < d.max)) {
+            // otherwise the JS half resolves a step and the CSS half throws at emission
+            throw new Error(
+                `r$: fluid() has no width range to interpolate over: only one breakpoint is configured (${d.min}px). ` +
+                    `Configure at least two breakpoints, or give the value its own { from, to }.`,
+            );
+        }
+        return d;
+    }
     const out = { min: opts.from ?? d.min, max: opts.to ?? d.max };
     assertDomain(out);
     return out;
@@ -232,7 +250,8 @@ function arrayFluid(values: number[], opts?: FluidOpts): ResponsiveValue {
     // An explicit range (always present for container values) is the domain the
     // points are spread over; only without one do they sit on the viewport breakpoints.
     const explicitRange = opts?.from !== undefined || opts?.to !== undefined;
-    if (explicitRange) domainOf(opts);
+    // two or more points need a real range to spread over — refuse here, not at emission
+    if (explicitRange || values.length > 1) domainOf(opts);
 
     const points = (): [number, number][] => {
         const bps = configState.get().breakpoints;

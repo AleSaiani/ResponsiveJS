@@ -47,6 +47,15 @@ const CASES: Case[] = [
         expr: `r$.breakpoint.below(400, r$.fluid(10, 20, { container: true, from: 200, to: 800 }), 30)`,
         container: true,
     },
+    {
+        // no fallback: just under the threshold (a fractional container width)
+        // both halves must apply the branch, not CSS nothing and JS the value
+        id: 'cqbelownf',
+        prop: 'fontSize',
+        css: 'font-size',
+        expr: `r$.breakpoint.below(400, r$.fluid(10, 20, { container: true, from: 200, to: 800 }))`,
+        container: true,
+    },
 ];
 
 const PAGE = `<!doctype html><html><head><meta charset="utf-8"><style>
@@ -101,7 +110,9 @@ async function computedAt(width: number): Promise<Record<string, { css: string; 
     }, CASES);
 }
 
-const WIDTHS = [320, 500, 767, 768, 1000, 1440, 1920];
+// 727 → a 399.85px container (.wrap is 55vw): inside (399, 400), where
+// max-width: 399px and width < 400 disagree
+const WIDTHS = [320, 500, 727, 767, 768, 1000, 1440, 1920];
 
 describe(`CSS↔JS invariant in ${engineName}`, () => {
     it('a selector and an element compute the same value at every width', async () => {
