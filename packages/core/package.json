@@ -25,6 +25,10 @@
             "types": "./dist/interpolate.d.ts",
             "default": "./dist/interpolate.js"
         },
+        "./fit": {
+            "types": "./dist/fit.d.ts",
+            "default": "./dist/fit.js"
+        },
         "./stats": {
             "types": "./dist/stats.d.ts",
             "default": "./dist/stats.js"
