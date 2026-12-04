@@ -54,5 +54,7 @@ baseline curves so the next verify has a fresh reference.
 ## Working on this repo
 
 Node ^22.22.3, ^24.15 or ≥ 26, pnpm. `pnpm typecheck && pnpm lint && pnpm test && pnpm build` must stay green;
-e2e via `pnpm test:e2e` (needs Playwright chromium; agent-browser tests skip when absent).
+e2e via `pnpm test:e2e` (needs Playwright chromium; agent-browser tests skip when absent). The
+runtime's `css-js` and `container` suites also run in Firefox and WebKit: set
+`RJS_E2E_BROWSER=firefox|webkit` (after `playwright install firefox webkit`).
 See [CONTRIBUTING.md](CONTRIBUTING.md).

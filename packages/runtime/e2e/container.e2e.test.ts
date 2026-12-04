@@ -9,7 +9,8 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
-import { chromium, type Browser, type Page } from '@playwright/test';
+import type { Browser, Page } from '@playwright/test';
+import { engine } from './engine.js';
 
 const BUNDLE = join(import.meta.dirname, '..', 'dist', 'global.js');
 
@@ -35,7 +36,7 @@ async function setPanel(width: number): Promise<string> {
 
 beforeAll(async () => {
     if (!existsSync(BUNDLE)) throw new Error(`container e2e: bundle missing at ${BUNDLE} — run pnpm build first`);
-    browser = await chromium.launch();
+    browser = await engine().launch();
     page = await browser.newPage({ viewport: { width: 1200, height: 700 } });
     await page.setContent(PAGE);
     await page.addScriptTag({ path: BUNDLE });
