@@ -4,6 +4,7 @@
 
 import { analyze, formatConsole, formatJSON, formatSARIF, LANDMARK_SELECTORS, type UnifiedReport } from '@responsivejs/design';
 import type { CliIo, SharedOptions } from '../main.js';
+import { cliVersion } from '../version.js';
 
 /** Landmark-ish defaults — the shared list from the design package. */
 export const DEFAULT_SELECTORS = LANDMARK_SELECTORS;
@@ -33,7 +34,11 @@ export async function runAnalyze(url: string, opts: SharedOptions, io: CliIo): P
     }
 
     const text =
-        opts.format === 'json' ? formatJSON(report) : opts.format === 'sarif' ? formatSARIF(report) : formatConsole(report);
+        opts.format === 'json'
+            ? formatJSON(report)
+            : opts.format === 'sarif'
+              ? formatSARIF(report, { toolVersion: cliVersion() })
+              : formatConsole(report);
     if (opts.out) {
         await io.writeFile(opts.out, text);
         io.stdout(`r$ report → ${opts.out}`);

@@ -8,7 +8,7 @@
  */
 
 import type { ViewportSnapshot } from '@responsivejs/core/types';
-import type { MeasurementSource } from './types.js';
+import { FONTS_READY_EXPRESSION, type MeasurementSource } from './types.js';
 import { buildCollectExpression } from '../browser/inject.js';
 import { fromWire, type ViewportSnapshotWire } from '../browser/wire.js';
 
@@ -71,6 +71,7 @@ export class CdpSource implements MeasurementSource {
             mobile: false,
         });
         await delay(this.settleMs);
+        await this.evaluate(FONTS_READY_EXPRESSION);
     }
 
     async measure(selectors: string[]): Promise<ViewportSnapshot> {

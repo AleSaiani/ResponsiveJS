@@ -12,9 +12,18 @@ function isUnified(report: Report): report is UnifiedReport {
     return 'summary' in report && 'sources' in report;
 }
 
+/**
+ * " @320,768px" — or nothing: width 0 marks a whole-run violation (nothing
+ * matched at ANY width), and "@0px" reads like a measurement that never ran.
+ */
+export function atWidths(widths: number[]): string {
+    const real = widths.filter((w) => w > 0);
+    return real.length > 0 ? ` @${real.join(',')}px` : '';
+}
+
 function violationLine(v: Violation): string[] {
     const el = v.element || v.elements?.join(' + ') || '?';
-    return [`  [${v.rule}] @${v.width}px ${el}`, `    ${v.detail}`];
+    return [`  [${v.rule}]${atWidths([v.width])} ${el}`, `    ${v.detail}`];
 }
 
 /** Format report as a human-readable string */
@@ -56,7 +65,7 @@ export function formatConsole(report: Report): string {
             lines.push(`  ${rule} (${violations.length} across ${byElement.size} element${byElement.size === 1 ? '' : 's'})`);
             for (const [el, vs] of [...byElement].slice(0, 5)) {
                 const widths = [...new Set(vs.map((v) => v.width))].sort((a, b) => a - b);
-                lines.push(`    ${el} @${widths.join(',')}px — ${vs[0].detail}`);
+                lines.push(`    ${el}${atWidths(widths)} — ${vs[0].detail}`);
             }
             if (byElement.size > 5) lines.push(`    … and ${byElement.size - 5} more elements`);
         }
@@ -138,7 +147,7 @@ export function formatContractConsole(report: ContractReport): string {
         const description = rule.violations[0]?.ruleDescription;
         if (description) lines.push(`    intent: ${description}`);
         for (const v of rule.violations.slice(0, 5)) {
-            lines.push(`    @${v.width}px ${v.element ?? v.elements?.join(' + ') ?? '?'} — ${v.detail}`);
+            lines.push(`   ${atWidths([v.width])} ${v.element ?? v.elements?.join(' + ') ?? '?'} — ${v.detail}`);
         }
         if (rule.violations.length > 5) lines.push(`    … and ${rule.violations.length - 5} more`);
     }
@@ -194,15 +203,29 @@ function sarifDoc(rules: SarifRule[], results: unknown[], toolVersion: string): 
     return JSON.stringify(sarif, null, 2);
 }
 
-function sarifResult(ruleId: string, v: Violation, messagePrefix = ''): unknown {
+export interface SarifOptions {
+    /** The version of the tool that ran (the CLI passes its own). */
+    toolVersion?: string;
+    /**
+     * Repository-relative path of the file a result belongs to — the contract,
+     * for `verify`. GitHub code scanning marks `physicalLocation` required and
+     * annotates that file; without one (a bare `analyze` of a URL, which has
+     * no file) results carry only their logical location, the selector.
+     */
+    artifactUri?: string;
+}
+
+function sarifResult(ruleId: string, v: Violation, opts: SarifOptions, messagePrefix = ''): unknown {
+    const at = v.width > 0 ? `@${v.width}px: ` : '';
     return {
         ruleId,
         level: SARIF_LEVEL[v.severity ?? 'error'],
         message: {
-            text: `${messagePrefix}@${v.width}px: ${v.detail}${v.suggestion ? ` — ${v.suggestion}` : ''}`,
+            text: `${messagePrefix}${at}${v.detail}${v.suggestion ? ` — ${v.suggestion}` : ''}`,
         },
         locations: [
             {
+                ...(opts.artifactUri ? { physicalLocation: { artifactLocation: { uri: opts.artifactUri } } } : {}),
                 logicalLocations: [
                     {
                         fullyQualifiedName: v.element ?? v.elements?.join(' + ') ?? 'page',
@@ -214,11 +237,11 @@ function sarifResult(ruleId: string, v: Violation, messagePrefix = ''): unknown 
 }
 
 /** Format a unified report as SARIF 2.1.0 (CI/code-scanning ecosystems). */
-export function formatSARIF(report: UnifiedReport, opts: { toolVersion?: string } = {}): string {
+export function formatSARIF(report: UnifiedReport, opts: SarifOptions = {}): string {
     const ruleIds = [...new Set(report.violations.map((v) => v.rule))];
     return sarifDoc(
         ruleIds.map((id) => ({ id })),
-        report.violations.map((v) => sarifResult(v.rule, v)),
+        report.violations.map((v) => sarifResult(v.rule, v, opts)),
         opts.toolVersion ?? '0.0.0',
     );
 }
@@ -226,7 +249,7 @@ export function formatSARIF(report: UnifiedReport, opts: { toolVersion?: string 
 /** Format a contract report as SARIF 2.1.0. Rule ids are the contract's own
  *  rule ids; the authored intent (description) rides as the rule's
  *  shortDescription — code-scanning UIs show WHY the rule exists. */
-export function formatContractSARIF(report: ContractReport, opts: { toolVersion?: string } = {}): string {
+export function formatContractSARIF(report: ContractReport, opts: SarifOptions = {}): string {
     const rules = new Map<string, SarifRule>();
     for (const v of report.violations) {
         const id = v.ruleId ?? v.rule;
@@ -235,7 +258,7 @@ export function formatContractSARIF(report: ContractReport, opts: { toolVersion?
         }
     }
     const results = report.violations.map((v) =>
-        sarifResult(v.ruleId ?? v.rule, v, report.contract.name ? `[${report.contract.name}] ` : ''),
+        sarifResult(v.ruleId ?? v.rule, v, opts, report.contract.name ? `[${report.contract.name}] ` : ''),
     );
     return sarifDoc([...rules.values()], results, opts.toolVersion ?? '0.0.0');
 }
