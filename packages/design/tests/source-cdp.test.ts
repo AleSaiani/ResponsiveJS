@@ -30,7 +30,10 @@ describe('CdpSource', () => {
         await source.setViewport(768, 900);
         const snap = await source.measure(['.a']);
 
-        const evalCall = calls.find((c) => c.method === 'Runtime.evaluate');
+        // the collector call — setViewport also evaluates (it waits for web fonts)
+        const evalCall = calls.find(
+            (c) => c.method === 'Runtime.evaluate' && String(c.params?.expression).includes('collectPage'),
+        );
         expect(evalCall?.params?.returnByValue).toBe(true);
         expect(evalCall?.params?.awaitPromise).toBe(true);
         expect(String(evalCall?.params?.expression)).toContain('querySelectorAll');

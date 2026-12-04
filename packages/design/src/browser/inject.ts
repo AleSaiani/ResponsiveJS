@@ -98,6 +98,43 @@ export function collectPage(args: CollectArgs, root?: ParentNode): ViewportSnaps
         return resolved;
     };
 
+    // A gradient or image behind the text makes the color-only ratio a guess:
+    // walk up until an opaque background color covers whatever is behind.
+    const imageCache = new Map<Element, boolean>();
+    const paintsImageBehind = (start: Element): boolean => {
+        const chain: Element[] = [];
+        let node: Element | null = start;
+        let found = false;
+        while (node) {
+            const hit = imageCache.get(node);
+            if (hit !== undefined) { found = hit; break; }
+            chain.push(node);
+            const cs = styleOf(node);
+            const image = cs.backgroundImage;
+            if (image && image !== 'none') { found = true; break; }
+            const color = parseRgb(cs.backgroundColor);
+            if (color && color[3] >= 0.999) break;
+            node = node.parentElement;
+        }
+        for (const n of chain) imageCache.set(n, found);
+        return found;
+    };
+
+    // Text the element itself renders: a direct non-blank text node, or the
+    // value/label a form control draws. A wrapper whose text lives in its
+    // children has no contrast of its own to measure.
+    const hasOwnText = (el: Element): boolean | undefined => {
+        const tag = el.tagName.toLowerCase();
+        if (tag === 'input' || tag === 'select' || tag === 'textarea') return true;
+        const nodes = el.childNodes;
+        if (!nodes) return undefined;
+        for (let i = 0; i < nodes.length; i++) {
+            const n = nodes[i];
+            if (n.nodeType === 3 && /\S/.test(n.textContent ?? '')) return true;
+        }
+        return false;
+    };
+
     // "Visually hidden but focusable" — skip links, screen-reader text, the
     // anchor that appears on hover. They are in the DOM with a real box, but
     // nobody sees them in the resting state, so they are neither touch
@@ -207,6 +244,8 @@ export function collectPage(args: CollectArgs, root?: ParentNode): ViewportSnaps
                     interactive: isInteractive(el),
                     visuallyHidden: isVisuallyHidden(el, cs) || undefined,
                     overflowContainment: overflowContainment(el) ?? undefined,
+                    hasText: hasOwnText(el),
+                    backgroundImage: paintsImageBehind(el) || undefined,
                 },
             });
 

@@ -3,13 +3,25 @@
  * Every assert method checks the constraint at ALL measured widths.
  */
 
-import type { SnapshotStore, Violation, Report } from '@responsivejs/core/types';
+import type { ElementSnapshot, SnapshotStore, Violation, Report } from '@responsivejs/core/types';
 import { StoreQuery } from '@responsivejs/core/snapshot';
 import * as rectMath from '@responsivejs/core/rect';
 import * as curveMath from '@responsivejs/core/curve';
 import * as statsMath from '@responsivejs/core/stats';
 import * as colorMath from '@responsivejs/core/color';
 import * as typoMath from '@responsivejs/core/typography';
+
+/** Why a measured element is not seen at this width, or null when it is. */
+function unseenBecause(el: ElementSnapshot, viewportWidth: number): string | null {
+    if (el.computed.display === 'none') return 'display=none';
+    if (el.computed.visibility === 'hidden') return 'visibility=hidden';
+    if (el.rect.area <= 0) return `zero area (${Math.round(el.rect.width)}×${Math.round(el.rect.height)})`;
+    if (el.computed.visuallyHidden) return 'visually hidden (opacity 0, clipped, or a 1×1 box)';
+    if (rectMath.outsideViewportX(el.rect, viewportWidth)) {
+        return `outside the viewport (x=${Math.round(el.rect.x)}, right=${Math.round(el.rect.right)}, viewport=${viewportWidth})`;
+    }
+    return null;
+}
 
 export class Asserter {
     private violations: Violation[] = [];
@@ -51,24 +63,36 @@ export class Asserter {
             for (const [selector, elements] of snapshot.elements) {
                 for (const el of elements) {
                     this.totalChecks++;
-                    if (!rectMath.inViewport(el.rect, snapshot.width)) {
-                        const contained = el.computed.overflowContainment;
-                        this.violations.push({
-                            rule: 'noOverflow',
-                            element: `${selector}[${el.index}]`,
-                            width: w,
-                            detail:
-                                `right=${Math.round(el.rect.right)} > viewport=${snapshot.width}` +
-                                (contained === 'scroll'
-                                    ? ' (inside a scrollable ancestor — scrolls, does not bleed the page)'
-                                    : contained === 'clip'
-                                      ? ' (clipped by an ancestor — content may be unreachable)'
-                                      : ''),
-                            expected: snapshot.width,
-                            actual: Math.round(el.rect.right),
-                            severity: contained ? 'warning' : 'error',
-                        });
-                    }
+                    if (rectMath.inViewport(el.rect, snapshot.width)) continue;
+                    // Entirely off-screen and the page does not scroll to it:
+                    // an off-canvas drawer, parked on purpose. Without the
+                    // page's reach (synthetic stores) there is no telling.
+                    const parked =
+                        reach !== undefined && reach <= snapshot.width + 1 && rectMath.outsideViewportX(el.rect, snapshot.width);
+                    if (parked) continue;
+                    const contained = el.computed.overflowContainment;
+                    const right = Math.round(el.rect.right);
+                    const left = Math.round(el.rect.x);
+                    const pastRight = el.rect.right > snapshot.width + 1;
+                    const edges = [
+                        pastRight ? `right=${right} > viewport=${snapshot.width}` : null,
+                        el.rect.x < -1 ? `left=${left} < 0` : null,
+                    ].filter(Boolean);
+                    this.violations.push({
+                        rule: 'noOverflow',
+                        element: `${selector}[${el.index}]`,
+                        width: w,
+                        detail:
+                            edges.join(', ') +
+                            (contained === 'scroll'
+                                ? ' (inside a scrollable ancestor — scrolls, does not bleed the page)'
+                                : contained === 'clip'
+                                  ? ' (clipped by an ancestor — content may be unreachable)'
+                                  : ''),
+                        expected: pastRight ? snapshot.width : 0,
+                        actual: pastRight ? right : left,
+                        severity: contained ? 'warning' : 'error',
+                    });
                 }
             }
         }
@@ -400,6 +424,9 @@ export class Asserter {
                 if (el.computed.display === 'inline') continue;
                 this.totalChecks++;
                 if (el.rect.width < min || el.rect.height < min) {
+                    // the side that fails: a min-height fix for a too-narrow
+                    // target would be applied, re-checked and re-suggested forever
+                    const short = el.rect.height < min ? 'min-height' : 'min-width';
                     this.violations.push({
                         rule: 'touchTarget',
                         element: `${selector}[${el.index}]`,
@@ -409,7 +436,7 @@ export class Asserter {
                         actual: Math.min(Math.round(el.rect.width), Math.round(el.rect.height)),
                         severity: 'error',
                         suggestion: `Add min-height: ${min}px and min-width: ${min}px, or increase padding`,
-                        fix: { selector, property: 'min-height', value: `${min}px`, reason: 'touch target minimum', kind: 'exact' },
+                        fix: { selector, property: short, value: `${min}px`, reason: 'touch target minimum', kind: 'exact' },
                     });
                 }
             }
@@ -470,7 +497,20 @@ export class Asserter {
                 // the theme hides at this width) or sr-only text is not a finding.
                 if (el.rect.width === 0 && el.rect.height === 0) continue;
                 if (el.computed.visuallyHidden) continue;
+                // A wrapper whose text lives in its children: those children
+                // are measured with their own color, the wrapper has none.
+                if (el.computed.hasText === false) continue;
                 this.totalChecks++;
+                if (el.computed.backgroundImage) {
+                    this.violations.push({
+                        rule: 'contrastRatio',
+                        element: `${selector}[${el.index}]`,
+                        width: w,
+                        detail: `contrast not determinable: the text sits on a background image or gradient — check it by eye (${level})`,
+                        severity: 'warning',
+                    });
+                    continue;
+                }
                 const ratio = colorMath.contrastRatio(el.computed.color, el.computed.backgroundColor);
                 const fs = el.styles.fontSize;
                 // WCAG large text: >= 24px, OR >= 18.66px AND bold (fontWeight >= 700).
@@ -757,8 +797,20 @@ export class Asserter {
         return this;
     }
 
-    /** At breakpoint boundaries, no element has zero height or negative width */
+    /**
+     * At breakpoint boundaries, no element collapses or goes negative.
+     * A collapse is an element that HAS height at another measured width and
+     * loses it here with the same display — not something hidden on purpose
+     * (display:none, a hidden input) or empty at every width.
+     */
     breakpointSafe(breakpoints: number[]): this {
+        const hadHeight = (selector: string, index: number, display: string): boolean => {
+            for (const snapshot of this.store.snapshots.values()) {
+                const same = snapshot.elements.get(selector)?.find((e) => e.index === index);
+                if (same && same.rect.height > 0 && same.computed.display === display) return true;
+            }
+            return false;
+        };
         for (const bp of breakpoints) {
             const checkWidths = [bp - 1, bp, bp + 1];
             for (const w of checkWidths) {
@@ -768,7 +820,11 @@ export class Asserter {
                 for (const [selector, elements] of snapshot.elements) {
                     for (const el of elements) {
                         this.totalChecks++;
-                        if (el.rect.height === 0) {
+                        const collapsed =
+                            el.rect.height === 0 &&
+                            el.computed.display !== 'none' &&
+                            hadHeight(selector, el.index, el.computed.display);
+                        if (collapsed) {
                             this.violations.push({
                                 rule: 'breakpointSafe',
                                 element: `${selector}[${el.index}]`,
@@ -840,17 +896,13 @@ export class Asserter {
         return this;
     }
 
-    /** The element is present AND rendered (display/visibility/area) at every width. */
+    /** The element is present AND seen at every width: rendered (display,
+     *  visibility, area), not visually hidden, and on screen horizontally. */
     visible(selector: string): this {
         for (const [w, snapshot] of this.store.snapshots) {
             this.totalChecks++;
             const elements = snapshot.elements.get(selector) || [];
-            const rendered = elements.some(
-                (el) =>
-                    el.computed.display !== 'none' &&
-                    el.computed.visibility !== 'hidden' &&
-                    el.rect.area > 0,
-            );
+            const rendered = elements.some((el) => unseenBecause(el, snapshot.width) === null);
             if (!rendered) {
                 this.violations.push({
                     rule: 'visible',
@@ -859,7 +911,7 @@ export class Asserter {
                     detail:
                         elements.length === 0
                             ? 'element not found'
-                            : `present but not rendered (display=${elements[0].computed.display}, visibility=${elements[0].computed.visibility}, area=${Math.round(elements[0].rect.area)})`,
+                            : `present but not seen: ${unseenBecause(elements[0], snapshot.width)}`,
                     severity: 'error',
                 });
             }
@@ -867,17 +919,12 @@ export class Asserter {
         return this;
     }
 
-    /** The element is absent OR not rendered at every width (inverse of visible). */
+    /** The element is absent OR not seen at every width (the exact inverse of visible). */
     hidden(selector: string): this {
         for (const [w, snapshot] of this.store.snapshots) {
             this.totalChecks++;
             const elements = snapshot.elements.get(selector) || [];
-            const rendered = elements.filter(
-                (el) =>
-                    el.computed.display !== 'none' &&
-                    el.computed.visibility !== 'hidden' &&
-                    el.rect.area > 0,
-            );
+            const rendered = elements.filter((el) => unseenBecause(el, snapshot.width) === null);
             if (rendered.length > 0) {
                 this.violations.push({
                     rule: 'hidden',
@@ -894,15 +941,20 @@ export class Asserter {
 
     /** Generate the validation report */
     report(): Report {
+        // Pair constraints name two elements; `element` is what every consumer
+        // (and the check count below) keys on, so it is always filled.
+        const violations = this.violations.map((v) =>
+            v.element === undefined && v.elements ? { ...v, element: v.elements.join(' + ') } : v,
+        );
         // One check can emit several violations (minSize can fail width AND
         // height): failed counts CHECKS, so passed can never go negative.
-        const failedChecks = new Set(this.violations.map((v) => `${v.rule}|${v.element ?? ''}|${v.width}`)).size;
+        const failedChecks = new Set(violations.map((v) => `${v.rule}|${v.element ?? ''}|${v.width}`)).size;
         return {
-            pass: this.violations.length === 0,
+            pass: violations.length === 0,
             total: this.totalChecks,
             passed: Math.max(0, this.totalChecks - failedChecks),
             failed: failedChecks,
-            violations: this.violations,
+            violations,
         };
     }
 

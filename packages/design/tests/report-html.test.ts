@@ -22,10 +22,10 @@ describe('renderAuditHTML', () => {
         expect(html).toContain('FAIL');
         expect(html).toContain('noOverflow');
         expect(html).toContain('data:image/png;base64,iVBORw=='); // the 4 PNG magic bytes
-        // overlay: x=0, y=100/900, width=480/320 → 150%, height=120/900
+        // overlay: x=0, y=100/900, width=480/320 clipped to the frame → 100%, height=120/900
         expect(html).toContain('left:0.00%');
         expect(html).toContain('top:11.11%');
-        expect(html).toContain('width:150.00%');
+        expect(html).toContain('width:100.00%');
         expect(html).not.toContain('Side by side'); // single page: no comparison
     });
 
