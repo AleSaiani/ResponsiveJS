@@ -56,10 +56,18 @@ export function createResponsive(target: ElementLike, map: StyleMap): Binding<St
     };
 }
 
-/** Same, tied to the injection context: destroyed with the component. */
+/**
+ * Same, tied to the injection context: destroyed with the component.
+ *
+ * Every `inject*` resolves DestroyRef FIRST: outside an injection context
+ * (an `afterNextRender` callback, an event handler) Angular throws NG0203,
+ * and it must throw before a construct exists that nothing would release.
+ * There, use the `create*` twin and a DestroyRef captured in the constructor.
+ */
 export function injectResponsive(target: ElementLike, map: StyleMap): Binding<StyleMap> {
+    const destroyRef = inject(DestroyRef);
     const binding = createResponsive(target, map);
-    inject(DestroyRef).onDestroy(() => binding.destroy());
+    destroyRef.onDestroy(() => binding.destroy());
     return binding;
 }
 
@@ -78,22 +86,25 @@ export function createGeometry(target: ElementLike, states: Record<string, Predi
 }
 
 export function injectGeometry(target: ElementLike, states: Record<string, PredicateInput>): Binding<never> {
+    const destroyRef = inject(DestroyRef);
     const binding = createGeometry(target, states);
-    inject(DestroyRef).onDestroy(() => binding.destroy());
+    destroyRef.onDestroy(() => binding.destroy());
     return binding;
 }
 
 /** Install a token scale; released with the injection context. */
 export function injectTokens(map: Parameters<typeof tokens>[0]): TokensHandle {
+    const destroyRef = inject(DestroyRef);
     const handle = tokens(map);
-    inject(DestroyRef).onDestroy(() => handle.dispose());
+    destroyRef.onDestroy(() => handle.dispose());
     return handle;
 }
 
 /** A scope tied to the component: add handles, all disposed on destroy. */
 export function injectScope(): Scope {
+    const destroyRef = inject(DestroyRef);
     const s = scope();
-    inject(DestroyRef).onDestroy(() => s.dispose());
+    destroyRef.onDestroy(() => s.dispose());
     return s;
 }
 
@@ -113,8 +124,9 @@ export function createViewportWidth(): SignalBinding<number> {
 }
 
 export function injectViewportWidth(): Signal<number> {
+    const destroyRef = inject(DestroyRef);
     const binding = createViewportWidth();
-    inject(DestroyRef).onDestroy(() => binding.destroy());
+    destroyRef.onDestroy(() => binding.destroy());
     return binding.value;
 }
 
@@ -133,8 +145,9 @@ export function createBreakpoint(ref: string | number): SignalBinding<boolean> {
 }
 
 export function injectBreakpoint(ref: string | number): Signal<boolean> {
+    const destroyRef = inject(DestroyRef);
     const binding = createBreakpoint(ref);
-    inject(DestroyRef).onDestroy(() => binding.destroy());
+    destroyRef.onDestroy(() => binding.destroy());
     return binding.value;
 }
 

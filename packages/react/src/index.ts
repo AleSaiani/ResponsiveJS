@@ -8,7 +8,7 @@
  * friends are the same values you already know.
  */
 
-import { useEffect, useRef, useSyncExternalStore, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useSyncExternalStore, type RefObject } from 'react';
 import {
     r$,
     geometry,
@@ -19,57 +19,96 @@ import {
     breakpointSignal,
     config,
     type StyleMap,
-    type ResponsiveHandle,
     type GeometryHandle,
     type TokensHandle,
     type PredicateInput,
+    type Scope,
     type Target,
 } from '@responsivejs/runtime';
 
 type ElementRef = RefObject<Element | null>;
 
-/** Apply a style map to a ref'd element for the lifetime of the component.
- *  `deps` follows the useEffect convention: change them and the map updates
- *  in place (dropped properties are restored). */
-export function useResponsive(ref: ElementRef, map: StyleMap, deps: unknown[] = []): void {
-    const handle = useRef<ResponsiveHandle | null>(null);
-    const latest = useRef(map);
-    latest.current = map;
+interface Bound<H> {
+    el: Element | null;
+    handle: H | null;
+}
 
+/**
+ * Bind a construct to whatever element the ref points at, commit after
+ * commit. A ref object never changes, so an effect keyed on it runs once:
+ * an element that mounts later (conditional rendering) or is replaced (a new
+ * `key`) would never be bound. Comparing one pointer per commit is the cost
+ * of following it. The element must be rendered by THIS component — a child
+ * that re-renders alone does not run these effects.
+ */
+function useFollowElement<H extends { dispose(): void }>(ref: ElementRef, create: (el: Element) => H): RefObject<Bound<H>> {
+    const bound = useRef<Bound<H>>({ el: null, handle: null });
     useEffect(() => {
         const el = ref.current;
-        if (!el) return;
-        handle.current = r$(el as HTMLElement, latest.current);
-        return () => {
-            handle.current?.dispose();
-            handle.current = null;
-        };
-        // deps are the caller's contract, deliberately not inferred
-    }, [ref]);
+        if (el === bound.current.el) return;
+        bound.current.handle?.dispose();
+        bound.current = { el, handle: el ? create(el) : null };
+    });
+    // StrictMode's simulated unmount lands here too; the effect above then
+    // finds nothing bound and creates again.
+    useEffect(
+        () => () => {
+            bound.current.handle?.dispose();
+            bound.current = { el: null, handle: null };
+        },
+        [],
+    );
+    return bound;
+}
 
-    // A declaration change updates the live handle instead of recreating it.
-    const first = useRef(true);
+/**
+ * Apply a style map to a ref'd element for the lifetime of the component —
+ * and of the element: one that mounts later or is swapped is followed.
+ *
+ * `deps` decides when the map is re-read. The default `[]` reads it once, at
+ * bind time: a map written inline is a new object every render, and updating
+ * on every render would redo the static/dynamic split each time. Pass the
+ * values the map is built from (`[size]`) and a change updates the live
+ * handle in place (dropped properties are restored).
+ */
+export function useResponsive(ref: ElementRef, map: StyleMap, deps: unknown[] = []): void {
+    const latest = useRef(map);
+    latest.current = map;
+    const applied = useRef<StyleMap | null>(null);
+    const bound = useFollowElement(ref, (el) => {
+        applied.current = latest.current;
+        return r$(el as HTMLElement, latest.current);
+    });
+
     useEffect(() => {
-        if (first.current) {
-            first.current = false;
-            return;
-        }
-        handle.current?.update(latest.current);
+        const { handle } = bound.current;
+        if (!handle || applied.current === latest.current) return;
+        handle.update(latest.current);
+        applied.current = latest.current;
         // deps are the caller's contract, deliberately not inferred
     }, deps);
 }
 
-/** Keep geometry data-attributes in sync on a ref'd element. */
+/** Keep geometry data-attributes in sync on a ref'd element (followed like
+ *  useResponsive's). A `deps` change re-creates the construct: geometry
+ *  states have no in-place update. */
 export function useGeometry(ref: ElementRef, states: Record<string, PredicateInput>, deps: unknown[] = []): void {
     const latest = useRef(states);
     latest.current = states;
+    const applied = useRef<Record<string, PredicateInput> | null>(null);
+    const create = (el: Element): GeometryHandle => {
+        applied.current = latest.current;
+        return geometry(el as HTMLElement, latest.current);
+    };
+    const bound = useFollowElement(ref, create);
+
     useEffect(() => {
-        const el = ref.current;
-        if (!el) return;
-        const handle: GeometryHandle = geometry(el as HTMLElement, latest.current);
-        return () => handle.dispose();
+        const { el, handle } = bound.current;
+        if (!el || !handle || applied.current === latest.current) return;
+        handle.dispose();
+        bound.current = { el, handle: create(el) };
         // deps are the caller's contract, deliberately not inferred
-    }, [ref, ...deps]);
+    }, deps);
 }
 
 /** Install a token scale for the lifetime of the component. */
@@ -83,15 +122,37 @@ export function useTokens(map: Parameters<typeof tokens>[0], deps: unknown[] = [
     }, deps);
 }
 
-/** A scope tied to the component: add handles, they all dispose on unmount. */
-export function useScope(): ReturnType<typeof scope> {
-    const holder = useRef<ReturnType<typeof scope> | null>(null);
-    holder.current ??= scope();
+/**
+ * A scope tied to the component: add handles (in effects), they all dispose
+ * on unmount. The returned object is stable; the scope behind it is not —
+ * StrictMode's simulated unmount disposes one, and the remount gets a fresh
+ * one instead of a disposed scope that throws on `add()`.
+ */
+export function useScope(): Scope {
+    const live = useRef<Scope | null>(null);
+    const facade = useRef<Scope | null>(null);
+    facade.current ??= {
+        add<T extends { dispose(): void }>(handle: T): T {
+            // a child's effect runs before this component's: create on demand
+            live.current ??= scope();
+            return live.current.add(handle);
+        },
+        get size() {
+            return live.current?.size ?? 0;
+        },
+        dispose() {
+            live.current?.dispose();
+        },
+    };
     useEffect(() => {
-        const current = holder.current!;
-        return () => current.dispose();
+        live.current ??= scope();
+        const current = live.current;
+        return () => {
+            current.dispose();
+            if (live.current === current) live.current = null;
+        };
     }, []);
-    return holder.current;
+    return facade.current;
 }
 
 /** The reactive viewport width, SSR-safe (falls back to `config().ssrWidth`). */
@@ -103,21 +164,34 @@ export function useViewportWidth(): number {
     );
 }
 
-/** Reactive `min-width` match for a named or numeric breakpoint. */
-export function useBreakpoint(ref: string | number): boolean {
-    const entry = useRef<{ key: string | number; signal: ReturnType<typeof breakpointSignal> } | null>(null);
-    if (entry.current?.key !== ref) {
-        entry.current?.signal.dispose();
-        entry.current = { key: ref, signal: breakpointSignal(ref) };
+/** The current match, read without holding a listener past the call. */
+function readBreakpoint(ref: string | number): boolean {
+    const bp = breakpointSignal(ref);
+    try {
+        return bp.signal.get();
+    } finally {
+        bp.dispose();
     }
-    const current = entry.current;
-    useEffect(() => () => current.signal.dispose(), [current]);
+}
 
-    return useSyncExternalStore(
-        (onChange) => subscribe(current.signal.signal, onChange),
-        () => current.signal.signal.get(),
-        () => false,
+/**
+ * Reactive `min-width` match for a named or numeric breakpoint. The media
+ * query listener is acquired and released inside the same subscription, so
+ * StrictMode's subscribe → unsubscribe → subscribe leaves exactly one.
+ */
+export function useBreakpoint(ref: string | number): boolean {
+    const subscribeTo = useCallback(
+        (onChange: () => void) => {
+            const bp = breakpointSignal(ref);
+            const stop = subscribe(bp.signal, onChange);
+            return () => {
+                stop();
+                bp.dispose();
+            };
+        },
+        [ref],
     );
+    return useSyncExternalStore(subscribeTo, () => readBreakpoint(ref), () => false);
 }
 
 export type { StyleMap, Target };

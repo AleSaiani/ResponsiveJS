@@ -9,7 +9,8 @@ import { r$, manifest } from '@responsivejs/runtime';
 import { __resetProvenance } from '@responsivejs/runtime/provenance';
 import { __resetViewportHub } from '@responsivejs/runtime/viewport';
 import { __resetConfig, configure } from '@responsivejs/runtime/config';
-import { useResponsive, useGeometry, useViewportWidth, vResponsive, responsivePlugin } from '../src/index.js';
+import { useResponsive, useGeometry, useViewportWidth, useBreakpoint, vResponsive, responsivePlugin } from '../src/index.js';
+import { installMatchMediaStub } from '../../runtime/tests/helpers.js';
 
 let host: HTMLElement;
 let app: App | null = null;
@@ -133,6 +134,102 @@ describe('v-responsive directive', () => {
         vResponsive.unmounted!(el, null as never, null as never, null as never);
         expect(manifest()).toHaveLength(0);
         expect(el.style.getPropertyValue('font-size')).toBe('');
+    });
+});
+
+describe('the lifecycle matrix (A13, A14)', () => {
+    it('late mount (v-if): an element that appears after mount gets the map', async () => {
+        const show = ref(false);
+        const Late = defineComponent({
+            setup() {
+                const el = ref<HTMLElement | null>(null);
+                useResponsive(el, { fontSize: r$.fluid(10, 20, { curve: 'exponential' }) });
+                return () => (show.value ? h('div', { ref: el, class: 'late' }) : null);
+            },
+        });
+        app = createApp(Late);
+        app.mount(host);
+        expect(manifest()).toHaveLength(0);
+        show.value = true;
+        await nextTick();
+        r$.flush();
+        expect(host.querySelector<HTMLElement>('.late')!.style.getPropertyValue('font-size')).toBe('10px');
+        expect(manifest()).toHaveLength(1);
+    });
+
+    it('element swap (a new key): the new element is styled, the old one released', async () => {
+        const k = ref('a');
+        const Swap = defineComponent({
+            setup() {
+                const el = ref<HTMLElement | null>(null);
+                useResponsive(el, { fontSize: r$.fluid(10, 20, { curve: 'exponential' }) });
+                return () => h('div', { ref: el, key: k.value, class: k.value });
+            },
+        });
+        app = createApp(Swap);
+        app.mount(host);
+        r$.flush();
+        k.value = 'b';
+        await nextTick();
+        r$.flush();
+        expect(host.querySelector<HTMLElement>('.b')!.style.getPropertyValue('font-size')).toBe('10px');
+        expect(manifest()).toHaveLength(1);
+    });
+
+    it('useGeometry follows a late element too', async () => {
+        const show = ref(false);
+        const Nav = defineComponent({
+            setup() {
+                const el = ref<HTMLElement | null>(null);
+                useGeometry(el, { wrapped: r$.whenWraps });
+                return () => (show.value ? h('nav', { ref: el }) : null);
+            },
+        });
+        app = createApp(Nav);
+        app.mount(host);
+        show.value = true;
+        await nextTick();
+        expect(manifest().filter((e) => e.construct === 'geometry')).toHaveLength(1);
+    });
+
+    it('useBreakpoint holds one listener while mounted and none after unmount', () => {
+        const mm = installMatchMediaStub(320);
+        try {
+            const Probe = defineComponent({
+                setup() {
+                    const on = useBreakpoint(768);
+                    return () => h('span', String(on.value));
+                },
+            });
+            app = createApp(Probe);
+            app.mount(host);
+            expect(mm.listenerCount('(min-width: 768px)')).toBe(1);
+            app.unmount();
+            app = null;
+            expect(mm.listenerCount('(min-width: 768px)')).toBe(0);
+        } finally {
+            mm.uninstall();
+        }
+    });
+
+    it('v-responsive leaves the handle alone when a re-render passes the same declaration', () => {
+        const el = document.createElement('p');
+        host.appendChild(el);
+        const size = r$.fluid(12, 24, { curve: 'exponential' });
+        const map = { fontSize: size };
+        vResponsive.mounted!(el, { value: map } as never, null as never, null as never);
+        const id = manifest()[0].id;
+
+        // the same object, and a fresh object with the same values (a template literal)
+        vResponsive.updated!(el, { value: map, oldValue: map } as never, null as never, null as never);
+        vResponsive.updated!(el, { value: { fontSize: size }, oldValue: map } as never, null as never, null as never);
+        expect(manifest()[0].id).toBe(id);
+
+        // a real change still updates
+        vResponsive.updated!(el, { value: { fontSize: r$.fluid(20, 24, { curve: 'exponential' }) }, oldValue: map } as never, null as never, null as never);
+        r$.flush();
+        expect(el.style.getPropertyValue('font-size')).toBe('20px');
+        vResponsive.unmounted!(el, null as never, null as never, null as never);
     });
 });
 
