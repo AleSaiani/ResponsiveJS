@@ -107,7 +107,7 @@ None of those are visible in a screenshot review. All of them are one exit code 
 | Package | What it is |
 | --- | --- |
 | [`@responsivejs/cli`](packages/cli) | The `rjs` command: `analyze` · `audit` · `init` · `record` · `verify` · `doctor`. Start here. |
-| [`@responsivejs/runtime`](packages/runtime) | Authoring: `value = f(width)`, viewport and container, CSS-first. ~15.5 kB gzip standalone. |
+| [`@responsivejs/runtime`](packages/runtime) | Authoring: `value = f(width)`, viewport and container, CSS-first. ~17 kB gzip standalone. |
 | [`@responsivejs/design`](packages/design) | The oracle: constraints, WCAG checks, provenance, reports with fixes. Driver-pluggable. |
 | [`@responsivejs/contract`](packages/contract) | The contract DSL: declarative, serializable, JSON-Schema'd. |
 | [`@responsivejs/core`](packages/core) | The shared math: geometry, curves, stats, colour, typography. Pure, zero-dep. |

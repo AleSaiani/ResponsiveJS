@@ -52,7 +52,7 @@ Pick your entry:
 | Drive r$ as an AI agent                                | —                                      | [agents docs](agents/validation-reference.md) |
 
 No bundler? `<script src="…/@responsivejs/runtime/dist/global.js"></script>` gives you the
-same `r$` on `window` (~15.5 kB gzip) — CMS pages, plain HTML, live demos.
+same `r$` on `window` (~17 kB gzip) — CMS pages, plain HTML, live demos.
 
 All packages are ESM-only, zero runtime dependencies (Playwright and axe-core are optional
 peers of `design`), Node ≥ 20.19, MPL-2.0.

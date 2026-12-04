@@ -12,9 +12,9 @@ npm install @responsivejs/angular @responsivejs/runtime
 artifacts), so it works from any Angular ≥ 16 app as plain functions and signals.
 
 ```ts
-import { Component, ElementRef, viewChild, afterNextRender } from '@angular/core';
+import { Component, DestroyRef, ElementRef, afterNextRender, inject, viewChild } from '@angular/core';
 import { r$ } from '@responsivejs/runtime';
-import { injectResponsive, injectViewportWidth, injectBreakpoint } from '@responsivejs/angular';
+import { createResponsive, injectViewportWidth, injectBreakpoint } from '@responsivejs/angular';
 
 @Component({ selector: 'app-card', standalone: true, template: `<div #card>…</div>` })
 export class CardComponent {
@@ -23,8 +23,12 @@ export class CardComponent {
     readonly isDesktop = injectBreakpoint('desktop');  // Signal<boolean>
 
     constructor() {
+        // afterNextRender is NOT an injection context: inject* would throw NG0203 there.
+        // Capture DestroyRef here, use the create* twin inside.
+        const destroyRef = inject(DestroyRef);
         afterNextRender(() => {
-            injectResponsive(this.card().nativeElement, { padding: r$.fluid(12, 24) });
+            const padding = createResponsive(this.card().nativeElement, { padding: r$.fluid(12, 24) });
+            destroyRef.onDestroy(() => padding.destroy());
         });
     }
 }

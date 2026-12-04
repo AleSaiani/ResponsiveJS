@@ -62,7 +62,7 @@ The authoring half is optional: you can adopt r$ **without installing anything**
 the CLI at a URL and committing the contract it generates. That path adds a devDependency to
 CI and nothing to your bundle.
 
-If you do author with it: the runtime is ~15.5 kB gzipped as a standalone bundle, and the
+If you do author with it: the runtime is ~17 kB gzipped as a standalone bundle, and the
 common case — linear fluid values — compiles to CSS and ships **zero JavaScript**. What stays
 in JS is only what CSS cannot express.
 

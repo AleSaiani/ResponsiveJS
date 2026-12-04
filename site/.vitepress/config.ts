@@ -33,9 +33,24 @@ function summarize(file: string): string | undefined {
     return undefined;
 }
 
+/**
+ * Heading ids the way GitHub makes them, so one `#anchor` works in the repo
+ * and on the site: lowercase, punctuation dropped (an em dash included),
+ * every space a hyphen. VitePress' default keeps "—" and collapses spaces,
+ * which turned `#tokens--fluid-custom-properties` into a dead link here.
+ */
+function githubSlug(text: string): string {
+    return text
+        .trim()
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}\p{M}\s_-]/gu, '')
+        .replace(/\s/g, '-');
+}
+
 // The docs tree under /docs is synced from the repository's docs/ by
 // scripts/sync-docs.mjs — never edited here (one content, one place).
 export default defineConfig({
+    markdown: { anchor: { slugify: githubSlug } },
     title: 'ResponsiveJS',
     titleTemplate: ':title · r$',
     description: 'Design as functions, not frames. Author responsive behavior CSS cannot express, then verify the rendered result.',

@@ -19,7 +19,7 @@ is re-exported from it.
             "assert": "hidden",                  // one of the 27 registry constraints
             "args": { "selector": "$sidebar" },  // named args, validated per constraint
             "when": { "max": 767 },              // inclusive width range
-            "severity": "error",                 // override (error | warning | info)
+            "severity": "warning",               // optional; omitted = error (error | warning | info)
             "description": "sidebar collapses on mobile"   // authored intent, shown to agents
         }
     ],
@@ -95,11 +95,15 @@ Zero dependencies — the validator is hand-rolled from the registry, not ajv.
 ```typescript
 verifyContract(contract, store): ContractReport               // sync, driver-free
 verifyContract(contract, page, { height? }): Promise<...>     // sweeps first
+sweepContract(source, contract, { url?, widths?, height? }): Promise<SnapshotStore>
+                                                // any MeasurementSource; container mode resizes the harness
 recordBaseline(contract, store): DesignContract               // fills baselines[].curve
 contractFromManifest(manifest, { name? }): { contract, skipped }  // constructs → contract
 ```
 
-`contractFromManifest` is the pure half of `rjs init`: a provenance manifest in, a
+`contractFromPage(store, { name? })` is what `rjs init` runs: page-level rules for the elements the
+sweep found (see [cli](cli.md)), plus everything `contractFromManifest` derives when the page
+has a manifest. `contractFromManifest` is the pure construct half: a provenance manifest in, a
 loader-valid contract out (fluid → `monotonic` + `continuous` + baseline, ratio →
 `proportion`, breakpoints → `viewport.widths`, plus the `noOverflow` default). `skipped`
 lists every construct/prop that could not become a rule — report it, never swallow it.
@@ -110,6 +114,13 @@ Semantics:
   the rule `skipped: true` (reported, never failing).
 - **Attribution** — one `Asserter` per rule: every violation carries `ruleId` and
   `ruleDescription`; `severity` overrides apply per rule.
+- **Severity** — a rule without `severity` reports its violations as **errors**: the author
+  wrote it to gate. Two graded exceptions keep their native level: `noOverflow` inside a
+  scroll/clip container (warning) and `focusVisible` (info — only the resting state is
+  measurable). An explicit `severity` always wins.
+- **No targets** — a rule whose selector matched no element at any width in its range fails
+  as `contract.noTargets` (`hidden` excepted: absence is its pass). A run with zero checks
+  fails as `contract.noChecks`.
 - **Scores** — thresholds check the average, or every in-range width when `when` is set;
   failures surface both as `ScoreCheckResult` and as synthetic `score.<metric>` violations.
 - **Baselines** — recorded curves compared at their exact widths against `{ px?, percent? }`
@@ -117,9 +128,10 @@ Semantics:
 - **Page overload** — selectors and widths are derived from the contract itself (union of all
   selector args + DS selectors + score scopes + baseline selectors; `bp±1` added for
   `breakpointSafe` rules).
-- **`pass`** — no `error`-severity violations (warnings/info don't fail).
+- **`pass`** — no `error`-severity violations. **`clean`** — no errors and no warnings (info
+  allowed): what `rjs verify --strict` gates on.
 
-`ContractReport`: `{ contract, pass, total, passed, failed, rules: RuleResult[], violations:
+`ContractReport`: `{ contract, pass, clean, total, passed, failed, rules: RuleResult[], violations:
 ContractViolation[], score?, baselines? }` — the flat `violations` list is the single agent
 surface.
 

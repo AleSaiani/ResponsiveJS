@@ -73,6 +73,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm --filter responsivejs-site build:site
+      # the docs held to the code: links/anchors of the built site, snippet imports,
+      # CLI flags, report keys, bundle sizes
+      - run: pnpm docs:check
       - run: pnpm --filter @responsivejs/design exec playwright install --with-deps chromium
       # the badge in the footer is this step passing
       - run: |

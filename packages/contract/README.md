@@ -78,7 +78,10 @@ assert forever.
 don't bump the version; changed semantics do. The loader rejects unknown fields and newer
 versions with an upgrade hint.
 
-Deferred by design (v1): YAML, a11y/axe block, container scope, baseline interpolation,
+Component mode is in v1: a `container: { harness, widths }` section (instead of `viewport`)
+sweeps a wrapper's width and measures inside it — a contract for a component, not a page.
+
+Deferred by design (v1): YAML, a11y/axe block, baseline interpolation,
 contract composition/`extends`, DTCG export.
 
 ## Documentation

@@ -25,7 +25,11 @@ show it. `rjs doctor` tells you which driver is available before you debug a pha
 
 Every finding carries the rule, the **selector**, the **width it was measured at**, the actual
 numbers, and a severity. `pass` means zero *errors* — warnings do not fail the gate, so
-`✓ 794/799 checks (5 warnings — no errors)` is a pass, not five failures.
+`✓ 794/799 checks (5 warnings — no errors)` is a pass, not five failures. `--strict` makes
+warnings fail too.
+
+In a contract, a rule you wrote without `severity` is an error. A rule whose selector matched
+nothing fails as `contract.noTargets` — read it as "this selector is wrong", not as noise.
 
 When a runtime construct owns the element, the finding also names it (`↳ style at
 src/cards.ts:12`). **Fix the declaration it names, not the CSS downstream of it.**
@@ -42,7 +46,7 @@ A contract is what the page *promises about itself*, in JSON, committed next to 
 from the page rather than from a blank file:
 
 ```bash
-rjs init <url> -o site.contract.json     # derives rules from the r$ constructs it finds
+rjs init <url> -o site.contract.json     # rules from the page, plus its r$ constructs if any
 rjs record site.contract.json <url>      # pins baseline curves (re-run when a change is intended)
 ```
 

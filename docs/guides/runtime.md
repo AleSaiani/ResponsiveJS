@@ -47,7 +47,7 @@ What just happened, precisely:
    r$ *did not* attach a resize listener — it computed the Utopia formula and injected
 
    ```css
-   .hero h1 { font-size: clamp(24px, calc(15.2px + 2.75vw), 48px); }
+   .hero h1 { font-size: clamp(24px, calc(19.2px + 1.5vw), 48px); }
    ```
 
    as a `<style data-responsivejs>` tag. Resize all you want: the browser does the work.
@@ -258,7 +258,8 @@ r$('.hero h1', {
 });
 ```
 
-(Nested `ResponsiveValue` branches resolve correctly and take the JS path.) The complete
+(Nested linear branches stay CSS: each `clamp()` is emitted **inside** its `@media` block. Only
+a branch that needs its own media blocks — a per-breakpoint array — takes the JS path.) The complete
 per-property examples — backgrounds, shadows, transforms — live in the
 [catalog's styling section](case-studies.md#styling-any-property).
 
@@ -388,7 +389,7 @@ the sweep widths) — a regression net you didn't have to write.
 One passive resize listener, one shared ResizeObserver, one capture-phase scroll listener —
 total, not per construct; each is refcounted and removed when the last consumer disposes.
 Style writes coalesce to one flush per frame. The reactive graph is pull-based (reading a
-signal is a property access), and the whole runtime is ~11 kB gzipped with zero dependencies.
+signal is a property access), and the whole runtime is ~17 kB gzipped with zero dependencies.
 
 ## Where next
 

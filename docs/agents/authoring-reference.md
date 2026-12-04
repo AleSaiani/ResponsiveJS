@@ -62,8 +62,10 @@ r$.fromElement(target)                                 // fluid domain: follows 
 r$.sync(target, 'height'|'width'): { measure, dispose }   // equalize across containers
 r$.ratio(a, b, { min?, max? }): { measure, dispose }      // enforce width ratio on a
 
-// Reactivity (TC39-shaped, zero-dep)
+// Reactivity (TC39-shaped, zero-dep) — named imports from '@responsivejs/runtime/signals',
+// NOT r$ members (only batch is: r$.batch also coalesces style writes)
 state(v) · computed(fn) · effect(fn): dispose · subscribe(sig, cb) · batch(fn) · untrack(fn)
+// Measurement signals — r$.viewportWidth() etc., or named imports
 viewportWidth() · containerWidth(el) · elementSize(el) · mediaQuery(q) · scrollTick()
 ```
 

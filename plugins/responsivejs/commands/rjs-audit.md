@@ -8,7 +8,8 @@ Measure `$1` with the r$ oracle and report the result.
 
 1. Check the environment first: `npx @responsivejs/cli doctor`. If no driver is usable, stop and
    print the exact install command it suggests — do not fall back to guessing from the source.
-2. Run `npx @responsivejs/cli analyze $1 -w ${2:-320,375,768,1024,1280,1920} -f json`.
+2. Run `npx @responsivejs/cli analyze $1 -w <widths> -f json`, where `<widths>` is `$2` if it
+   was given, otherwise `320,375,768,1024,1280,1920`.
 3. Report, in this order: the pass/fail verdict with the counts, then each **error** grouped by
    rule with its selector, the widths it failed at, and the measured numbers. Warnings go in a
    short list after the errors — they do not fail the gate.
