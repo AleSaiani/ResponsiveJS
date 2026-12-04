@@ -44,10 +44,16 @@ export function sameLine(ctx: AssertContext, selectorA: string, selectorB: strin
     }
 }
 
+/** Replaced elements: min-width/min-height apply to them even when inline. */
+const REPLACED = new Set(['img', 'video', 'canvas', 'iframe', 'embed', 'object', 'input', 'select', 'textarea', 'button']);
+
 export function minSize(ctx: AssertContext, selector: string, min: { width?: number; height?: number }): void {
     for (const [w, snapshot] of ctx.store.snapshots) {
         const elements = snapshot.elements.get(selector) || [];
         for (const el of elements) {
+            // min-width/min-height do not apply to inline non-replaced boxes (a
+            // link in prose): a violation there could never be fixed by its fix
+            if (el.computed.display === 'inline' && !REPLACED.has(el.computed.tagName ?? '')) continue;
             ctx.checks++;
             if (min.height && el.rect.height < min.height - 1) {
                 ctx.violations.push({

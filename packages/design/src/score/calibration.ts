@@ -153,6 +153,10 @@ function rSquared(predicted: number[], actual: number[]): number {
         ssTot += (actual[i] - meanActual) ** 2;
     }
 
-    if (ssTot === 0) return 1; // all actual values identical = perfect prediction
+    // All actual values identical (up to float noise: the mean of equal
+    // values is not always exact): R² is undefined. Same convention as
+    // scikit-learn: 1 for an exact prediction, 0 otherwise.
+    const EPS = 1e-12 * actual.length;
+    if (ssTot <= EPS) return ssRes <= EPS ? 1 : 0;
     return 1 - ssRes / ssTot;
 }

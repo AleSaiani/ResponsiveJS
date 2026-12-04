@@ -128,7 +128,7 @@ outlines the offending element on hover, and re-measures on resize. `defineOverl
 registers the element without mounting. Both are lazy — safe to import in Node/SSR.
 
 **The IIFE bundle**: `@responsivejs/design/browser-global` is this whole subpath bundled as
-a single ~57 kB script exposing `window.rjs` — droppable into any page via `<script>`,
+a single ~58 kB script exposing `window.rjs` — droppable into any page via `<script>`,
 `page.addScriptTag`, or the `rjs snippet` bookmarklet. No module system needed.
 
 ## `LiveValidator` — realtime observers
@@ -137,7 +137,9 @@ a single ~57 kB script exposing `window.rjs` — droppable into any page via `<s
 `scoreAt(width?)` · `check(): Report` · `detach()`. For continuous scoring while a page changes
 (theme builders, devtools). It runs the **same in-page collector** as every other path, so its
 measurements are identical — DOM-semantic interactivity, effective backgrounds, overflow
-containment and the provenance manifest all included.
+containment and the provenance manifest all included. `scoreAt()` measures the current width
+on demand; for any other width it needs a measurement there (`resizeTo` it first) and throws
+otherwise, never scoring an empty page.
 
 ## Reporters
 
@@ -174,4 +176,4 @@ without going through `analyze()`:
 | `attachOwnership(report, manifest)` | adds `owner` / `owners` / `via` to violations from the provenance manifest |
 | `runAxe(source, opts)` / `normalizeAxeResults(results)` | the a11y pass on its own, and its mapping to r$ severities |
 | `compileRule(rule)` | one contract rule → the asserter call it becomes |
-| `calibrate(store)` | derives sensible constraint thresholds from a page you consider correct |
+| `calibrate(samples)` | aesthetic-score weights fitted to human ratings (`{ rects, viewport, humanScore }[]`), with the fit's `r2` and `mse` |

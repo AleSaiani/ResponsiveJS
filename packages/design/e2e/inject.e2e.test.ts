@@ -81,4 +81,43 @@ describe('the IIFE bundle on a hostile page', () => {
         // at 1200px the 900px div fits; touchTarget only fires <= 768px
         expect(badge).toBe('r$ 0E 0W');
     });
+
+    it('the bookmarklet clicked twice: a second bundle copy mounts nothing new and throws nothing', async () => {
+        await page.addScriptTag({ path: BUNDLE }); // fresh module state, same registry
+        await page.evaluate(`rjs.mountOverlay({ selectors: ['main', 'div', 'button'] })`);
+        expect(await page.evaluate(`document.querySelectorAll('rjs-overlay').length`)).toBe(1);
+    });
+
+    it('an overlay moved in the DOM keeps working', async () => {
+        await page.setViewportSize({ width: 400, height: 700 });
+        await page.evaluate(`(() => {
+            const el = document.querySelector('rjs-overlay');
+            el.remove();
+            document.querySelector('main').appendChild(el);
+        })()`);
+        const badge = await page.evaluate(
+            `document.querySelector('rjs-overlay').shadowRoot.querySelector('.badge').textContent`,
+        );
+        expect(badge).toMatch(/^r\$ [1-9]\d*E/); // re-measured at 400px, the page is broken again
+        expect(await page.evaluate(`document.querySelector('rjs-overlay').shadowRoot.querySelectorAll('.badge').length`)).toBe(1);
+    });
+});
+
+describe('the snippet in <head>', () => {
+    it('mounts once the body exists instead of throwing on document.body', async () => {
+        const { readFile } = await import('node:fs/promises');
+        const code = await readFile(BUNDLE, 'utf8');
+        const headPage = await browser.newPage({ viewport: { width: 400, height: 700 } });
+        const errors: string[] = [];
+        headPage.on('pageerror', (e) => errors.push(e.message));
+        // an init script runs before the document is parsed: no <body> yet
+        await headPage.addInitScript({ content: `${code};rjs.mountOverlay({ selectors: ['main', 'div', 'button'] });` });
+        await headPage.goto(`data:text/html,${encodeURIComponent(BAD_PAGE)}`);
+        expect(errors).toEqual([]);
+        const badge = await headPage.evaluate(
+            `document.querySelector('rjs-overlay')?.shadowRoot?.querySelector('.badge')?.textContent ?? null`,
+        );
+        expect(badge).toMatch(/^r\$ [1-9]\d*E/);
+        await headPage.close();
+    });
 });

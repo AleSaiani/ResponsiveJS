@@ -70,6 +70,8 @@ export interface SerializedStore {
     widths: number[];
     selectors: string[];
     snapshots: [width: number, snapshot: ViewportSnapshotWire][];
+    /** Runtime provenance manifest of the measured page, when it runs the runtime. */
+    manifest?: ProvenanceEntry[];
 }
 
 /** Rebuild the derived Rect fields (right/bottom/center/area) from a raw rect. */
@@ -125,6 +127,7 @@ export function toWire(snapshot: ViewportSnapshot): ViewportSnapshotWire {
         height: snapshot.height,
         ...(snapshot.scrollY !== undefined ? { scrollY: snapshot.scrollY } : {}),
         ...(snapshot.pageScrollWidth !== undefined ? { pageScrollWidth: snapshot.pageScrollWidth } : {}),
+        ...(snapshot.manifest ? { manifest: snapshot.manifest } : {}),
         timestamp: snapshot.timestamp,
         elements: [...snapshot.elements].map(([sel, snaps]) => [
             sel,
@@ -155,6 +158,7 @@ export function storeToJSON(store: SnapshotStore): SerializedStore {
         widths: [...store.widths],
         selectors: [...store.selectors],
         snapshots: [...store.snapshots].map(([w, snap]) => [w, toWire(snap)]),
+        ...(store.manifest ? { manifest: store.manifest } : {}),
     };
 }
 
@@ -169,5 +173,6 @@ export function storeFromJSON(json: SerializedStore): SnapshotStore {
         widths: [...json.widths],
         selectors: [...json.selectors],
         snapshots: new Map(json.snapshots.map(([w, wire]) => [w, fromWire(wire)])),
+        ...(json.manifest ? { manifest: json.manifest } : {}),
     };
 }

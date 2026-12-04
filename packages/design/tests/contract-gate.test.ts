@@ -114,6 +114,14 @@ describe('a rule whose targets were never measured fails', () => {
         expect(report.violations.some((v) => v.rule === 'contract.noTargets')).toBe(false);
     });
 
+    it('a profile name is a bundled profile, not anything the object prototype answers to', () => {
+        for (const profile of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+            expect(() => verifyContract({ version: 1, designSystem: { profile }, rules: [] }, store()), profile).toThrow(
+                /unknown design-system profile/,
+            );
+        }
+    });
+
     it('a width-scoped rule only needs its targets inside its range', () => {
         const scoped = makeStore([320, 1280], ['.sidebar'], (w, sel) => (w < 768 ? [] : [makeEl(sel)]));
         const report = verifyContract(

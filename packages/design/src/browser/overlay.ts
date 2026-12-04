@@ -51,6 +51,9 @@ let defined = false;
 export function defineOverlay(): void {
     if (defined || typeof customElements === 'undefined') return;
     defined = true;
+    // a second copy of the bundle (bookmarklet clicked twice) has its own
+    // `defined` flag: the registry is the one source of truth
+    if (customElements.get('rjs-overlay')) return;
 
     class RjsOverlay extends HTMLElement {
         report: UnifiedReport | null = null;
@@ -66,6 +69,13 @@ export function defineOverlay(): void {
         };
 
         connectedCallback(): void {
+            // moved or re-appended: the shadow tree is already built
+            if (!this.shadowRoot) this.build();
+            window.addEventListener('resize', this.onResize);
+            this.analyze();
+        }
+
+        private build(): void {
             this.root = this.attachShadow({ mode: 'open' });
             const style = document.createElement('style');
             style.textContent = STYLES;
@@ -80,8 +90,6 @@ export function defineOverlay(): void {
             this.highlight.hidden = true;
             this.badge.addEventListener('click', () => (this.panel.hidden = !this.panel.hidden));
             this.root.append(style, this.badge, this.panel, this.highlight);
-            window.addEventListener('resize', this.onResize);
-            this.analyze();
         }
 
         disconnectedCallback(): void {
@@ -180,12 +188,22 @@ export function defineOverlay(): void {
     customElements.define('rjs-overlay', RjsOverlay);
 }
 
-/** Define (if needed), create and append an <rjs-overlay> to the body. */
+/**
+ * Define (if needed), create and append an <rjs-overlay> to the body. Mounting
+ * again reuses the overlay already on the page, with the new options. Called
+ * before <body> exists (a snippet in <head>), it mounts once the DOM is parsed.
+ */
 export function mountOverlay(opts: OverlayOptions = {}): HTMLElement {
     defineOverlay();
-    const el = document.createElement('rjs-overlay');
+    const existing = document.querySelector('rjs-overlay');
+    const el = existing instanceof HTMLElement ? existing : document.createElement('rjs-overlay');
     if (opts.selectors) el.setAttribute('selectors', opts.selectors.join(','));
     if (opts.touchMin !== undefined) el.setAttribute('touch-min', String(opts.touchMin));
-    document.body.appendChild(el);
+    if (existing) {
+        (el as HTMLElement & { analyze?: () => unknown }).analyze?.();
+        return el;
+    }
+    if (document.body) document.body.appendChild(el);
+    else document.addEventListener('DOMContentLoaded', () => document.body.appendChild(el), { once: true });
     return el;
 }

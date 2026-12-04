@@ -191,6 +191,27 @@ describe('finding 4 — report counters stay mathematically valid', () => {
     });
 });
 
+describe('minSize — min-width/min-height do not apply to inline boxes', () => {
+    const at = (display: string, tagName: string) =>
+        makeStore([320], ['a'], () => [makeEl('a', { rect: makeRect(0, 0, 60, 17), computed: { display, tagName } })]);
+
+    it('an inline prose link is not checked (no fix could ever satisfy it)', () => {
+        const report = new Asserter(at('inline', 'a')).minSize('a', { height: 40 }).report();
+        expect(report.violations).toEqual([]);
+        expect(report.total).toBe(0);
+    });
+
+    it('a block or inline-block box still is', () => {
+        expect(new Asserter(at('inline-block', 'a')).minSize('a', { height: 40 }).report().violations).toHaveLength(1);
+        expect(new Asserter(at('block', 'a')).minSize('a', { height: 40 }).report().violations).toHaveLength(1);
+    });
+
+    it('an inline REPLACED element (img, input) still is: min-height applies to it', () => {
+        expect(new Asserter(at('inline', 'img')).minSize('a', { height: 40 }).report().violations).toHaveLength(1);
+        expect(new Asserter(at('inline', 'input')).minSize('a', { height: 40 }).report().violations).toHaveLength(1);
+    });
+});
+
 describe('finding 5 — touchTarget sees native controls, not just cursor:pointer', () => {
     function buttonStore(computed: Record<string, unknown>) {
         return makeStore([320], ['button'], () => [
