@@ -72,15 +72,13 @@ jobs:
           # Provenance only in CI (needs OIDC); local/Verdaccio publishes stay clean.
           NPM_CONFIG_PROVENANCE: 'true'
 
-      # We ship the prerelease as the version people get by default, so `latest`
-      # must point at what was just published. While a package has only
-      # prereleases, changesets already publishes it to `latest` (1.0.0-alpha.1
-      # did), so today this re-points to the same version: a no-op that guards
-      # the default. (`changeset publish --tag latest` is refused in pre mode,
-      # hence doing it here.) Idempotent.
-      # The pre-mode tag (`alpha` in .changeset/pre.json) follows too: changesets
-      # publishes the prerelease to `latest`, so without this step that tag stays on
-      # the first prerelease ever published.
+      # `latest` must point at what was just published. Outside pre mode (since
+      # 1.0.0) changesets already publishes to `latest`, so this re-points to the
+      # same version: a no-op that guards the default. Idempotent.
+      # In pre mode (.changeset/pre.json present) the pre-mode tag follows too.
+      # `changeset publish --tag latest` is refused in pre mode, hence this step.
+      # Without it, that tag would stay on the first prerelease ever published.
+      # Outside pre mode no other tag is touched: `alpha` stays where it is.
       - name: Point latest and the pre-mode tag at the published prerelease
         if: steps.changesets.outputs.published == 'true'
         env:

@@ -13,16 +13,9 @@ express, and *verify* the rendered result at every width with an exit code your 
 📖 **[responsivejs.com](https://responsivejs.com)** — docs, live demos and the API reference.
 Everything is also in [`docs/`](docs/README.md), which is where the site reads it from.
 
-> ### 🚧 Alpha — `1.0.0-alpha`
->
-> The version number says where the API is heading; **alpha** says it has not met real users
-> yet. The **verification half is the mature one** — it runs in this repository's own CI against
-> [this site's contract](site/site.contract.json), 1500+ checks at 8 widths, every build. The
-> **authoring surface may still move**: breaking changes go in the changelog with the reason,
-> and there has already been one (a container-bound value must now declare its range).
->
-> Note for semver: prereleases are excluded from `^1.0.0` ranges. `npm i` installs it because
-> `latest` points here; a hand-written `^1.0.0` will not.
+> **1.0 — stable.** Semver covers the API, the contract format and the report JSON. See
+> [Stability](#stability) for what it does not cover. Coming from an alpha? Read
+> [Migrating to 1.0](docs/guides/migrating-to-1.0.md).
 
 ---
 
