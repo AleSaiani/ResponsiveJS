@@ -186,6 +186,13 @@ describe('contrastRatio', () => {
         expect(ratio).toBeGreaterThan(3);
         expect(ratio).toBeLessThan(5);
     });
+
+    it('a translucent background is seen over the white canvas, not as opaque', () => {
+        expect(contrastRatio('#000', 'transparent')).toBeCloseTo(21, 0);
+        expect(contrastRatio('#000', 'rgba(255, 255, 255, 0.1)')).toBeCloseTo(21, 0);
+        // 50% black over white ≈ rgb(128,128,128): black text on it is the gray-on-black ratio
+        expect(contrastRatio('#000', 'rgba(0, 0, 0, 0.5)')).toBeCloseTo(contrastRatio('#000', 'rgb(128, 128, 128)'), 1);
+    });
 });
 
 describe('WCAG levels', () => {
