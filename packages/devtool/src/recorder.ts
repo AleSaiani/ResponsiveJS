@@ -37,6 +37,18 @@ export function presentSelectors(store: SnapshotStore): string[] {
     );
 }
 
+/**
+ * The contract's widths. `rjs verify` checks a baseline only at widths it
+ * measures, so every pinned width must be there; the rest comes from a
+ * multi-width sweep, else from the configured widths — never from a quick
+ * check, which measured one width only.
+ */
+export function contractWidths(input: { pins: RecordedBaseline[]; swept?: number[]; configured: number[] }): number[] {
+    const widths = new Set(input.swept && input.swept.length > 1 ? input.swept : input.configured);
+    for (const pin of input.pins) for (const [w] of pin.curve) widths.add(w);
+    return [...widths].sort((a, b) => a - b);
+}
+
 const INTERACTIVE = ['button', 'a[href]', 'input', 'select'];
 
 /** Devtool state → contract JSON, ready for `rjs verify` in CI. */

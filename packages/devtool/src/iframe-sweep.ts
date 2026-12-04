@@ -34,6 +34,7 @@ function sweepBody(cfg: IframeSweepConfig): string {
     const collect = ${collectPage.toString()};
     const widths = ${JSON.stringify(cfg.widths)};
     const iframe = document.createElement('iframe');
+    iframe.setAttribute('data-rjs-devtool', 'sweep');
     iframe.style.cssText = 'position:fixed;left:0;top:0;border:0;visibility:hidden;pointer-events:none;z-index:-1;';
     iframe.src = location.href;
     document.documentElement.appendChild(iframe);

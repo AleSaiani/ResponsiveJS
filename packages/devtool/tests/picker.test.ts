@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /** The picker runs IN THE PAGE — test it the same way: eval the expressions. */
 import { describe, it, expect, beforeEach } from 'vitest';
-import { PICKER_INSTALL_EXPRESSION, PICKER_POLL_EXPRESSION, type PickState } from '../src/picker.js';
+import { PICKER_INSTALL_EXPRESSION, PICKER_POLL_EXPRESSION, PICKER_CANCEL_EXPRESSION, type PickState } from '../src/picker.js';
 
 declare global {
     interface Window {
@@ -41,5 +41,21 @@ describe('the in-page picker', () => {
     it('install is idempotent while picking', () => {
         run(PICKER_INSTALL_EXPRESSION);
         expect(run(PICKER_INSTALL_EXPRESSION)).toBe('picking');
+    });
+
+    it('cancel disarms it: the next click belongs to the page again (D4)', () => {
+        run(PICKER_INSTALL_EXPRESSION);
+        expect(run(PICKER_CANCEL_EXPRESSION)).toBe('cancelled');
+        const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+        document.getElementById('target')!.dispatchEvent(click);
+        expect(click.defaultPrevented).toBe(false);
+        expect(document.querySelector('[data-rjs-devtool]')).toBeNull();
+        expect(run<PickState>(PICKER_POLL_EXPRESSION).state).toBe('cancelled');
+    });
+
+    it('its highlight box is marked as a devtool artifact (D3)', () => {
+        run(PICKER_INSTALL_EXPRESSION);
+        expect(document.querySelectorAll('[data-rjs-devtool]')).toHaveLength(1);
+        run(PICKER_CANCEL_EXPRESSION);
     });
 });

@@ -14,6 +14,7 @@ export function buildHighlightExpression(selector: string, index: number, label:
     const r = el.getBoundingClientRect();
     const box = document.createElement('div');
     box.id = '__rjs_hl';
+    box.setAttribute('data-rjs-devtool', 'highlight');
     box.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;transition:opacity .3s;' +
         'border:2px solid #e5484d;background:rgba(229,72,77,.12);border-radius:2px;' +
         'left:' + r.x + 'px;top:' + r.y + 'px;width:' + r.width + 'px;height:' + r.height + 'px;';

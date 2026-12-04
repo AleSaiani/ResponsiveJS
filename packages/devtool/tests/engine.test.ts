@@ -24,6 +24,15 @@ describe('makeCdpClient', () => {
         expect(sent[1].method).toBe('Emulation.setDeviceMetricsOverride');
     });
 
+    it('names its client, so the background can queue and release per panel (D2, D7)', async () => {
+        const { messenger, sent } = fakeMessenger(() => ({ ok: true }));
+        const client = makeCdpClient(messenger, 42, 'panel-1');
+        await client.attach();
+        await client.send('DOM.getDocument');
+        await client.detach();
+        expect(sent.every((m) => m.clientId === 'panel-1')).toBe(true);
+    });
+
     it('background errors become thrown errors (never silent)', async () => {
         const { messenger } = fakeMessenger(() => ({ error: 'Cannot attach: another debugger' }));
         const client = makeCdpClient(messenger, 1);
