@@ -5,7 +5,7 @@
 
 import type { Page } from '@playwright/test';
 import type { ViewportSnapshot } from '@responsivejs/core/types';
-import type { MeasurementSource } from './types.js';
+import { FONTS_READY_EXPRESSION, type MeasurementSource } from './types.js';
 import { measure } from '../driver/measurer.js';
 
 export interface PlaywrightSourceOptions {
@@ -36,6 +36,7 @@ export class PlaywrightSource implements MeasurementSource {
     async setViewport(width: number, height: number): Promise<void> {
         await this.page.setViewportSize({ width, height });
         await this.page.waitForTimeout(this.settleMs);
+        await this.page.evaluate(FONTS_READY_EXPRESSION);
     }
 
     measure(selectors: string[]): Promise<ViewportSnapshot> {

@@ -17,12 +17,28 @@ export interface RawRect {
     height: number;
 }
 
+/** `max-width: none` is Infinity in memory; JSON (and CDP returnByValue,
+ *  and text transports) turn it into null on the way. */
+type WireStyles = Omit<ElementSnapshot['styles'], 'maxWidth' | 'maxHeight'> & {
+    maxWidth: number | null;
+    maxHeight: number | null;
+};
+
 export interface ElementSnapshotWire {
     selector: string;
     index: number;
     rect: RawRect;
-    styles: ElementSnapshot['styles'];
+    styles: WireStyles;
     computed: ElementSnapshot['computed'];
+}
+
+/** Restore what JSON lost: an unbounded max size is Infinity again. */
+function hydrateStyles(styles: WireStyles): ElementSnapshot['styles'] {
+    return {
+        ...styles,
+        maxWidth: styles.maxWidth ?? Infinity,
+        maxHeight: styles.maxHeight ?? Infinity,
+    };
 }
 
 export interface ChildRelationWire {
@@ -67,7 +83,7 @@ export function fromWire(wire: ViewportSnapshotWire): ViewportSnapshot {
                 selector: s.selector,
                 index: s.index,
                 rect: expandRect(s.rect),
-                styles: s.styles,
+                styles: hydrateStyles(s.styles),
                 computed: s.computed,
             })),
         );

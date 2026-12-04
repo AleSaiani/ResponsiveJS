@@ -61,6 +61,14 @@ export interface ElementSnapshot {
          *  design) or 'clip' (hidden/clip). Absent = overflow would bleed
          *  the page (naked). Collector-provided. */
         overflowContainment?: 'scroll' | 'clip';
+        /** The element has a non-blank text node of its own (not only in
+         *  its children): a container without one is not a contrast finding.
+         *  Collector-provided; absent in synthetic stores = assume text. */
+        hasText?: boolean;
+        /** A background image or gradient paints behind the text (on the
+         *  element, or on an ancestor before the first opaque color): the
+         *  contrast ratio cannot be computed from colors alone. */
+        backgroundImage?: boolean;
     };
 }
 

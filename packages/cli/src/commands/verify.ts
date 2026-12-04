@@ -12,6 +12,7 @@ import {
     type ContractReport,
 } from '@responsivejs/design';
 import type { CliIo, SharedOptions } from '../main.js';
+import { cliVersion } from '../version.js';
 
 export async function loadContract(path: string, io: CliIo): Promise<object> {
     let text: string;
@@ -46,7 +47,7 @@ export async function runVerify(contractPath: string, url: string, opts: SharedO
         opts.format === 'json'
             ? JSON.stringify(report, null, 2)
             : opts.format === 'sarif'
-              ? formatContractSARIF(report)
+              ? formatContractSARIF(report, { toolVersion: cliVersion(), artifactUri: contractPath.replace(/\\/g, '/') })
               : formatContractConsole(report);
     if (opts.out) {
         await io.writeFile(opts.out, text);

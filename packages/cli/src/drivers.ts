@@ -172,6 +172,7 @@ function tryAgentBrowser(): ResolvedDriver | null {
     return {
         kind: 'agent-browser',
         source: new EvalSource(chunkedEval(abEval), {
+            kind: 'agent-browser',
             setViewport: async (w, h) => void (await ab('set', 'viewport', String(w), String(h))),
             open: async (url) => {
                 await ab('open', url);
