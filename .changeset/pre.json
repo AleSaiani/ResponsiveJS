@@ -13,6 +13,7 @@
     "@responsivejs/devtool": "0.0.0"
   },
   "changesets": [
+    "alpha-1-honest-verdicts",
     "first-alpha"
   ]
 }
