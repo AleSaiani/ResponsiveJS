@@ -64,7 +64,7 @@ function violationsSection(report: UnifiedReport): string {
             (byElement.get(el) ?? byElement.set(el, []).get(el)!).push(v);
         }
         const rows = [...byElement].map(([el, vs]) => {
-            const widths = atWidths([...new Set(vs.map((v) => v.width))].sort((a, b) => a - b));
+            const widths = atWidths([...new Set(vs.map((v) => v.width))]);
             const first = vs[0];
             const owner = first.owner
                 ? `<div class="owner">owned by <code>${esc(first.owner.construct)}</code>${first.owner.source ? ` at <code>${esc(first.owner.source)}</code>` : ''}</div>`

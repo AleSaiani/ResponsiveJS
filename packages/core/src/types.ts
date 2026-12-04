@@ -119,10 +119,19 @@ export interface ViewportSnapshot {
     manifest?: ProvenanceEntry[];
 }
 
-/** All measurements across all viewport widths */
+/**
+ * Which width a sweep varies: the browser viewport, or a container (a component
+ * harness resized inside the page). Future axes arrive as new values, never by
+ * changing the meaning of these.
+ */
+export type SweepAxis = 'viewport' | 'container';
+
+/** All measurements across all swept widths */
 export interface SnapshotStore {
     snapshots: Map<number, ViewportSnapshot>;
     widths: number[];
+    /** The axis `widths` lie on. Absent: 'viewport'. */
+    axis?: SweepAxis;
     selectors: string[];
     /** Runtime provenance manifest, lifted from the measured page. */
     manifest?: ProvenanceEntry[];
@@ -158,7 +167,9 @@ export interface Violation {
     rule: string;
     element?: string;
     elements?: string[];
-    width: number;
+    /** The width (px, on the report's `axis`) where it was measured. Absent when the
+     *  violation belongs to no single width — e.g. a rule that matched nothing at any. */
+    width?: number;
     detail: string;
     expected?: number;
     actual?: number;

@@ -99,6 +99,7 @@ export async function sweepSource(source: MeasurementSource, opts: SourceSweepOp
         snapshots,
         widths,
         selectors: opts.selectors,
+        ...(source.axis && source.axis !== 'viewport' ? { axis: source.axis } : {}),
         ...(manifest ? { manifest } : {}),
         ...(screenshots ? { screenshots } : {}),
     };
@@ -124,5 +125,6 @@ export async function resweepSource(
         snapshots,
         widths: [...new Set([...existing.widths, ...widths])].sort((a, b) => a - b),
         selectors: [...new Set([...existing.selectors, ...selectors])],
+        ...(existing.axis ? { axis: existing.axis } : {}),
     };
 }

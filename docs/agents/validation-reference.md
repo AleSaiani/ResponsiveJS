@@ -25,16 +25,19 @@ instead of `pass`: analyze and audit then exit 1 on warnings and info, verify on
 
 ```jsonc
 {
+    "formatVersion": 1,     // shape of this JSON — see "Formats and versions" below
     "pass": false,          // no ERROR-severity violations (loop gate)
     "clean": false,         // no violations at all (polish gate)
     "total": 46, "passed": 39, "failed": 7,   // failed counts CHECKS (can be < violations.length;
                                               // one check may carry several violations). Never negative.
     "widths": [320, 1280],
+    "axis": "viewport",     // what the widths measure: "viewport" | "container" (a component harness)
     "url": "https://example.com",   // the page swept (absent when analyzing a ready-made store)
     "sources": { "measurement": "playwright", // the driver that measured: playwright | agent-browser |
                                               // cdp | harness | eval (or EvalSource kind) | store
                  "a11y": "axe|skipped|unavailable" },
     "summary": { "errors": 7, "warnings": 0, "info": 0, "byRule": {"noOverflow": 1}, "byWidth": {"320": 3} },
+                            // byWidth counts violations that have a width
     "violations": [ /* Violation[] — see below */ ],
     "fixes": [ /* Fix[] — ONLY kind:'exact' entries, deduped by (selector, property)
                   across widths. Safe to apply verbatim, no parsing needed. */ ],
@@ -58,7 +61,9 @@ instead of `pass`: analyze and audit then exit 1 on warnings and info, verify on
     "element": ".card[0]",         // selector[index] — always present; a two-element check
                                    // joins them: ".a[0] + .b[0]"
     "elements": [".a[0]", ".b[0]"], // the elements of a group check (sameHeight, contains, …)
-    "width": 320,                  // px where it was measured
+    "width": 320,                  // px on the report's axis where it was measured. ABSENT when the
+                                   // violation belongs to no single width (noTargets, noChecks,
+                                   // an average score)
     "detail": "right=496 > viewport=320",
     "severity": "error|warning|info",   // MISSING severity counts as error
     "expected": 320, "actual": 496,     // when numeric
@@ -129,7 +134,9 @@ CSS for these.
 
 ```jsonc
 {
+    "formatVersion": 1,
     "contract": { "name": "home", "version": 1 },
+    "axis": "viewport",     // "container" for a contract with a `container` section
     "pass": true,           // no error-severity violation (default exit gate)
     "clean": true,          // no error or warning — info allowed (--strict gate)
     "total": 6, "passed": 6, "failed": 0,
@@ -146,7 +153,8 @@ CSS for these.
 ```jsonc
 {
     "name": "home", "version": 1,
-    "viewport": { "widths": [320, 768, 1280] },          // or {from,to,step}
+    "viewport": { "widths": [320, 768, 1280] },          // or {from,to,step}; a component
+                                                         // contract has `container` instead
     "selectors": { "sidebar": ".app-sidebar" },          // $sidebar aliases in args
     "designSystem": { "profile": "material-design-3" },  // apple-hig | fluent-ui-2 | inline config
     "rules": [
@@ -169,6 +177,27 @@ NO element at any measured width fails with a `contract.noTargets` violation (er
 rule says otherwise; `hidden` excepted — absence is its pass). A run that performed ZERO checks
 never passes: `contract.noChecks`. Treat both as "my targets don't exist on this page" (often a
 selector typo), never as success.
+
+## Formats and versions
+
+Three JSON formats are public, and each says which version it is:
+
+| format | version field | read by |
+|---|---|---|
+| design contract | `"version": 1` (required) | `parseContract` / the CLI |
+| UnifiedReport, ContractReport | `"formatVersion": 1` | your agent |
+| serialized store (`storeToJSON`) | `"formatVersion": 1` | `storeFromJSON` |
+
+A version changes only with a breaking change to that format, and a reader refuses a version it
+does not know instead of misreading it. Additive changes (a new optional field, a new constraint)
+keep the version.
+
+**The axis.** Every width in these formats lies on one axis: the browser `viewport`, or the
+`container` a component contract resizes (`container.harness`). A contract sweeps one or the
+other, never both; reports name theirs in `axis`. A future axis (an interaction state, a theme, a
+density) arrives as new optional keys — a new sweep section, new keys in `when` — never by changing
+what `width` or `when.min/max` mean. Contracts and the schema reject unknown keys, so a contract
+written for a newer r$ fails to load on an older one, loudly.
 
 ## The 27 constraints
 

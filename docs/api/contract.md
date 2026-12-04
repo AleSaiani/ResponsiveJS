@@ -52,6 +52,11 @@ width, not the page's. Container queries respond, because the harness is given
 switches to a `HarnessSource` automatically: one component, one contract, verifiable in CI
 without a page around it.
 
+The two sections exclude each other: the loader and the JSON Schema reject a contract that has
+both. Reports carry the axis they measured (`"axis": "container"`), and every `width` in them
+is the container's. How the formats are versioned and how a future axis will be added:
+[formats and versions](../agents/validation-reference.md#formats-and-versions).
+
 ## The registry
 
 `CONSTRAINT_REGISTRY` — 27 entries, one per Asserter constraint (see

@@ -4,7 +4,7 @@
  * Exported from the browser subpath too: no Playwright anywhere below here.
  */
 
-import type { SnapshotStore, Report, Violation, FixSuggestion, ProvenanceEntry } from '@responsivejs/core/types';
+import type { SnapshotStore, SweepAxis, Report, Violation, FixSuggestion, ProvenanceEntry } from '@responsivejs/core/types';
 import { Asserter } from '../constraints/index.js';
 import { applyDesignSystem, type DesignSystemConfig, type ValidationSelectors } from '../constraints/design-system.js';
 import { scoreFromStore, scoreSubtree, type ScoreResult } from '../score/index.js';
@@ -59,6 +59,10 @@ export interface AnalyzeStoreOptions {
 }
 
 export interface UnifiedReport extends Report {
+    /** Shape of this report. Bumped only by a breaking change to it. */
+    formatVersion: 1;
+    /** The axis `widths` (and every violation's `width`) lie on. */
+    axis: SweepAxis;
     /** pass = zero error-severity violations; clean = zero violations at all. */
     clean: boolean;
     scores?: ScoreResult;
@@ -94,6 +98,7 @@ export function summarize(violations: Violation[]): UnifiedReport['summary'] {
         else if (sev === 'warning') summary.warnings++;
         else summary.info++;
         summary.byRule[v.rule] = (summary.byRule[v.rule] ?? 0) + 1;
+        if (v.width === undefined) continue; // a whole-run violation belongs to no width
         const w = String(v.width);
         summary.byWidth[w] = (summary.byWidth[w] ?? 0) + 1;
     }
@@ -216,7 +221,6 @@ function noTargetsViolation(store: SnapshotStore, selectors: string[], requireEv
     return {
         rule: 'analyze.noTargets',
         element: missing.join(', '),
-        width: 0,
         detail: nothing
             ? `no selector matched any element at any width (${missing.join(', ')}) — the page rendered nothing measurable, or the selectors are wrong`
             : `no element matched ${missing.map((s) => `'${s}'`).join(', ')} at any width — a typo, or not on this page`,
@@ -259,6 +263,7 @@ export function analyzeStore(store: SnapshotStore, opts: AnalyzeStoreOptions = {
     return finalizeReport(base, {
         scores,
         widths: store.widths,
+        axis: store.axis ?? 'viewport',
         measurement: 'store',
         a11y: 'skipped',
         durationMs: Date.now() - started,
@@ -269,6 +274,7 @@ export function analyzeStore(store: SnapshotStore, opts: AnalyzeStoreOptions = {
 interface FinalizeExtras {
     scores?: ScoreResult;
     widths: number[];
+    axis: SweepAxis;
     url?: string;
     measurement: string;
     a11y: UnifiedReport['sources']['a11y'];
@@ -296,12 +302,14 @@ export function applicableFixes(violations: Violation[]): FixSuggestion[] {
 export function finalizeReport(base: Report, extras: FinalizeExtras): UnifiedReport {
     const summary = summarize(base.violations);
     return {
+        formatVersion: 1,
         ...base,
         pass: summary.errors === 0,
         clean: base.violations.length === 0,
         scores: extras.scores,
         fixes: applicableFixes(base.violations),
         widths: extras.widths,
+        axis: extras.axis,
         url: extras.url,
         sources: { measurement: extras.measurement, a11y: extras.a11y },
         ...(extras.manifest ? { manifest: extras.manifest } : {}),
@@ -321,6 +329,7 @@ export function mergeReports(base: UnifiedReport, ...extra: Report[]): UnifiedRe
     return finalizeReport(merged, {
         scores: base.scores,
         widths: base.widths,
+        axis: base.axis,
         url: base.url,
         measurement: base.sources.measurement,
         a11y: base.sources.a11y,

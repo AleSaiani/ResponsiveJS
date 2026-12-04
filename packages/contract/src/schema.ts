@@ -164,6 +164,8 @@ export function buildJsonSchema(): Record<string, unknown> {
             },
         },
         required: ['version', 'rules'],
+        // One sweep axis per contract: the page's viewport or a component's container.
+        not: { required: ['viewport', 'container'] },
         additionalProperties: false,
     };
 }

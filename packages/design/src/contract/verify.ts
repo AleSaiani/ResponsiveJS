@@ -120,7 +120,6 @@ function verifyStore(input: DesignContract | object, store: SnapshotStore): Cont
                 const violation: ContractViolation = {
                     rule: 'contract.noTargets',
                     element: missing.join(', '),
-                    width: 0,
                     detail:
                         `${rule.assert}: no element matched ${missing.map((s) => `'${s}'`).join(', ')} at any measured width` +
                         `${rule.when ? ' in range' : ''} — the rule validated nothing (a typo in the selector, or the element is not on this page).`,
@@ -178,7 +177,7 @@ function verifyStore(input: DesignContract | object, store: SnapshotStore): Cont
                     allViolations.push({
                         rule: `score.${metric}`,
                         element: req.scope ?? 'page',
-                        width: width ?? 0,
+                        ...(width !== undefined ? { width } : {}),
                         detail: `${metric} ${actual.toFixed(3)} < required ${min}${width === undefined ? ' (average)' : ''}`,
                         severity: 'error',
                         ruleId: `score-${n + 1}`,
@@ -243,7 +242,6 @@ function verifyStore(input: DesignContract | object, store: SnapshotStore): Cont
         allViolations.push({
             rule: 'contract.noChecks',
             element: 'contract',
-            width: 0,
             detail:
                 'no rule performed any check — nothing was validated. ' +
                 'The measured store contains none of the contract\'s targets ' +
@@ -256,7 +254,10 @@ function verifyStore(input: DesignContract | object, store: SnapshotStore): Cont
     attachOwnership(allViolations, store.manifest);
     const failedChecks = new Set(allViolations.map((v) => `${v.ruleId ?? v.rule}|${v.element ?? ''}|${v.width}`)).size;
     return {
+        formatVersion: 1,
         contract: { name: parsed.name, version: parsed.version },
+        // The store knows how it was swept; a hand-built one falls back on the contract.
+        axis: store.axis ?? (parsed.container ? 'container' : 'viewport'),
         pass: allViolations.every((v) => (v.severity ?? 'error') !== 'error'),
         clean: allViolations.every((v) => v.severity === 'info'),
         total: totalChecks,

@@ -20,6 +20,7 @@ const INVALID: [string, object, string, string?][] = [
     ['empty widths', { ...base, viewport: { widths: [] } }, 'viewport.widths'],
     ['container without harness', { ...base, container: { widths: [300] } }, 'container.harness'],
     ['container step 0', { ...base, container: { harness: '#h', from: 200, to: 400, step: 0 } }, 'container.step'],
+    ['viewport and container together', { ...base, viewport: { widths: [320] }, container: { harness: '#h', widths: [300] } }, 'container'],
     ['alias to a number', { ...base, selectors: { title: 1 } }, 'selectors.title'],
     ['designSystem without profile', { ...base, designSystem: {} }, 'designSystem.profile'],
     ['designSystem typo', { ...base, designSystem: { profile: 'apple-hig', selector: {} } }, 'designSystem.selector', 'selectors'],
