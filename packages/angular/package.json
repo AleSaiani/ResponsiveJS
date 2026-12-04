@@ -28,7 +28,7 @@
         "@angular/core": ">=16"
     },
     "devDependencies": {
-        "@angular/core": "^20.0.0",
+        "@angular/core": "^20.3.36",
         "typescript": "^5.7.0"
     },
     "publishConfig": {
