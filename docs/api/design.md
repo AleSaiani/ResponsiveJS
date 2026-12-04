@@ -128,7 +128,7 @@ outlines the offending element on hover, and re-measures on resize. `defineOverl
 registers the element without mounting. Both are lazy — safe to import in Node/SSR.
 
 **The IIFE bundle**: `@responsivejs/design/browser-global` is this whole subpath bundled as
-a single ~58 kB script exposing `window.rjs` — droppable into any page via `<script>`,
+a single ~59 kB script exposing `window.rjs` — droppable into any page via `<script>`,
 `page.addScriptTag`, or the `rjs snippet` bookmarklet. No module system needed.
 
 ## `LiveValidator` — realtime observers

@@ -174,7 +174,9 @@ Unknown assert names / args fail at load with did-you-mean suggestions.
 Guarantees: selector-less (global) rules like `noOverflow` sweep a landmark default set —
 a contract of only global rules still measures real elements. A rule whose selector matched
 NO element at any measured width fails with a `contract.noTargets` violation (error unless the
-rule says otherwise; `hidden` excepted — absence is its pass). A run that performed ZERO checks
+rule says otherwise; `hidden` excepted — absence is its pass). So does a rule whose targets
+exist but that checked nothing at the measured widths (e.g. `breakpointSafe` with no swept
+width around its breakpoint): its `detail` says "checked nothing". A run that performed ZERO checks
 never passes: `contract.noChecks`. Treat both as "my targets don't exist on this page" (often a
 selector typo), never as success.
 

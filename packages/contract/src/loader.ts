@@ -175,8 +175,8 @@ function checkParam(
             }
             break;
         case 'selectorArray':
-            if (!Array.isArray(value) || value.some((v) => typeof v !== 'string')) {
-                issues.push({ path, message: 'expected an array of selectors' });
+            if (!Array.isArray(value) || value.length === 0 || value.some((v) => typeof v !== 'string')) {
+                issues.push({ path, message: 'expected a non-empty array of selectors' });
             } else {
                 value.forEach((v: string, i: number) => {
                     if (v.startsWith('$') && !aliases.has(v.slice(1))) {
@@ -186,8 +186,8 @@ function checkParam(
             }
             break;
         case 'numberArray':
-            if (!Array.isArray(value) || value.some((v) => typeof v !== 'number')) {
-                issues.push({ path, message: 'expected an array of numbers' });
+            if (!Array.isArray(value) || value.length === 0 || value.some((v) => typeof v !== 'number')) {
+                issues.push({ path, message: 'expected a non-empty array of numbers' });
             }
             break;
         case 'object': {
@@ -258,11 +258,14 @@ function checkRule(rule: unknown, index: number, aliases: Set<string>, seenIds: 
         issues.push({ path: `${path}.severity`, message: `severity must be error | warning | info` });
     }
     if (r.when !== undefined) checkRange(r.when, `${path}.when`, issues);
+    if (r.description !== undefined && typeof r.description !== 'string') {
+        issues.push({ path: `${path}.description`, message: 'description must be a string' });
+    }
 
     const spec = CONSTRAINT_REGISTRY[r.assert];
-    const args = (r.args ?? {}) as Record<string, unknown>;
-    if (typeof args !== 'object' || Array.isArray(args)) {
-        issues.push({ path: `${path}.args`, message: 'args must be a named object (not an array)' });
+    const args = (r.args === undefined ? {} : r.args) as Record<string, unknown>;
+    if (!isPlainObject(args)) {
+        issues.push({ path: `${path}.args`, message: 'args must be a named object { param: value } (not an array, not null)' });
         return;
     }
     for (const [name, paramSpec] of Object.entries(spec.params)) {
@@ -305,6 +308,12 @@ export function validateContract(
             message: `unsupported version ${JSON.stringify(c.version)} — this loader understands version 1`,
             suggestion: 'upgrade @responsivejs/contract if the contract is newer',
         });
+    }
+
+    for (const key of ['name', 'description'] as const) {
+        if (c[key] !== undefined && typeof c[key] !== 'string') {
+            issues.push({ path: key, message: `${key} must be a string` });
+        }
     }
 
     if (c.viewport !== undefined) checkSweep(c.viewport, 'viewport', issues);

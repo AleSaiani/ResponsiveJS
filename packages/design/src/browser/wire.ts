@@ -164,6 +164,16 @@ export function storeToJSON(store: SnapshotStore): SerializedStore {
 
 /** Rebuild a SnapshotStore from its serialized form. */
 export function storeFromJSON(json: SerializedStore): SnapshotStore {
+    // the shape, not every field: enough that a wrong file fails here, by name
+    const malformed = (what: string): Error => new Error(`r$: not a serialized store — ${what}`);
+    if (typeof json !== 'object' || json === null) throw malformed('expected an object');
+    if (!Array.isArray(json.widths)) throw malformed('widths must be an array');
+    if (!Array.isArray(json.selectors)) throw malformed('selectors must be an array');
+    if (!Array.isArray(json.snapshots)) throw malformed('snapshots must be an array of [width, snapshot] pairs');
+    json.snapshots.forEach((entry, i) => {
+        const ok = Array.isArray(entry) && typeof entry[0] === 'number' && typeof entry[1] === 'object' && entry[1] !== null;
+        if (!ok) throw malformed(`snapshots[${i}] must be a [width, snapshot] pair`);
+    });
     const version: unknown = json.formatVersion;
     if (version !== undefined && version !== 1) {
         throw new Error(`r$: serialized store has formatVersion ${String(version)} — this version of r$ reads formatVersion 1`);

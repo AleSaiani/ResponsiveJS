@@ -1,6 +1,6 @@
 /**
  * Fluent authoring API. Builds a plain, validated DesignContract that
- * round-trips through JSON (`parseContract(builder.toJSON())` is identity).
+ * round-trips through JSON (`parseContract(JSON.stringify(builder))` is identity).
  */
 
 import type {
@@ -15,6 +15,7 @@ import type {
 } from './types.js';
 import type { ConstraintName } from './registry.js';
 import { parseContract } from './loader.js';
+import { withRuleIds } from './ids.js';
 
 export interface AssertOptions {
     id?: string;
@@ -104,15 +105,13 @@ export class ContractBuilder {
     /** Validate and return the plain contract (throws ContractValidationError). */
     build(): DesignContract {
         // Derive stable ids for rules that lack one.
-        const withIds: DesignContract = {
-            ...this.draft,
-            rules: this.draft.rules.map((r, i) => (r.id ? r : { ...r, id: `rule-${i + 1}-${r.assert}` })),
-        };
+        const withIds: DesignContract = { ...this.draft, rules: withRuleIds(this.draft.rules) };
         return parseContract(JSON.parse(JSON.stringify(withIds)) as object);
     }
 
-    toJSON(): string {
-        return JSON.stringify(this.build(), null, 2);
+    /** The validated contract — what `JSON.stringify(builder)` serializes. */
+    toJSON(): DesignContract {
+        return this.build();
     }
 }
 

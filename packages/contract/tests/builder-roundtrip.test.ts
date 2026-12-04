@@ -29,9 +29,19 @@ describe('builder round-trip', () => {
         expect(built.rules[1].id).toBe('rule-2-touchTarget');
     });
 
-    it('toJSON produces parseable JSON', () => {
-        const json = contract('x').assert('noOverflow').toJSON();
-        expect(parseContract(json).name).toBe('x');
+    it('a derived id never collides with an explicit one', () => {
+        const built = contract().assert('noOverflow', undefined, { id: 'rule-2-noOverflow' }).assert('noOverflow').build();
+        const ids = built.rules.map((r) => r.id);
+        expect(new Set(ids).size).toBe(2);
+        expect(ids[0]).toBe('rule-2-noOverflow'); // the author's id is never renamed
+    });
+
+    it('toJSON follows the JSON.stringify protocol: the contract, not a string', () => {
+        const builder = contract('x').assert('noOverflow');
+        expect(parseContract(builder.toJSON()).name).toBe('x');
+        // a builder inside a larger object serializes once, not as an escaped string
+        const text = JSON.stringify({ contract: builder });
+        expect((JSON.parse(text) as { contract: { name: string } }).contract.name).toBe('x');
     });
 
     it('range sugar maps to inclusive bounds', () => {

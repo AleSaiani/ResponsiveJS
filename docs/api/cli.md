@@ -89,7 +89,7 @@ curves and `rjs verify` in CI holds the page to them. Exit `0` once the contract
 
 ## `snippet` — the oracle without a terminal
 
-`rjs snippet` emits the browser-global bundle (`window.rjs`, ~58 kB) ready to inject:
+`rjs snippet` emits the browser-global bundle (`window.rjs`, ~59 kB) ready to inject:
 
 - default — a paste-ready `<script>` block that mounts the `<rjs-overlay>` badge;
 - `--bookmarklet` — a `javascript:` URL: save it as a bookmark, click it on **any page
@@ -119,7 +119,8 @@ What `verify` gates on:
   (exit 1 unless the report is `clean`).
 - A rule whose selector matched **no element** at any measured width fails as
   `contract.noTargets` — it validated nothing, usually a typo. (`hidden` is the exception: an
-  absent element is hidden.)
+  absent element is hidden.) The same goes for a rule that found its targets but had nothing to
+  check at the swept widths, such as `breakpointSafe` with no width near its breakpoint.
 - A page that does not load (HTTP error, unreachable) exits `2`, not `0`.
 - `record` refuses to write an empty curve (exit 1), and writes back only `baselines[].curve`
   — the rest of your file, aliases included, is kept as written. `container.harness` is

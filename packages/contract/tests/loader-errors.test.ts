@@ -34,6 +34,17 @@ describe('loader errors (helpfulness is the contract)', () => {
         expect(unknown?.suggestion).toContain('child');
     });
 
+    it('the loader is as strict as the schema: types of name/description, args null, empty arrays', () => {
+        const paths = (input: object) => issuesOf(input).map((i) => i.path);
+        expect(paths({ ...base, name: 5 })).toContain('name');
+        expect(paths({ ...base, description: {} })).toContain('description');
+        expect(paths({ ...base, rules: [{ assert: 'noOverflow', description: 7 }] })).toContain('rules[0].description');
+        expect(paths({ ...base, rules: [{ assert: 'noOverflow', args: null }] })).toContain('rules[0].args');
+        // minItems 1 in the schema: an empty list checks nothing
+        expect(paths({ ...base, rules: [{ assert: 'breakpointSafe', args: { breakpoints: [] } }] })).toContain('rules[0].args.breakpoints');
+        expect(paths({ ...base, rules: [{ assert: 'zStackOrder', args: { selectors: [] } }] })).toContain('rules[0].args.selectors');
+    });
+
     it('min > max range is rejected', () => {
         const issues = issuesOf({ ...base, rules: [{ assert: 'noOverflow', when: { min: 1000, max: 500 } }] });
         expect(issues[0].message).toContain('min (1000) > max (500)');
