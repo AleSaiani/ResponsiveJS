@@ -6,7 +6,7 @@
     "type": "module",
     "sideEffects": false,
     "engines": {
-        "node": ">=20.19"
+        "node": ">=22.12"
     },
     "exports": {
         ".": {
@@ -28,7 +28,7 @@
         "@angular/core": ">=16"
     },
     "devDependencies": {
-        "@angular/core": "^20.3.36",
+        "@angular/core": "^22.3.2",
         "typescript": "^6.0.3"
     },
     "publishConfig": {

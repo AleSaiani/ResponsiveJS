@@ -55,7 +55,7 @@ No bundler? `<script src="…/@responsivejs/runtime/dist/global.js"></script>` g
 same `r$` on `window` (~17 kB gzip) — CMS pages, plain HTML, live demos.
 
 All packages are ESM-only, zero runtime dependencies (Playwright and axe-core are optional
-peers of `design`), Node ≥ 20.19, MPL-2.0.
+peers of `design`), Node ≥ 22.12, MPL-2.0.
 
 ## Audit (CLI)
 

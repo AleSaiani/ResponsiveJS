@@ -78,7 +78,10 @@ jobs:
       # did), so today this re-points to the same version: a no-op that guards
       # the default. (`changeset publish --tag latest` is refused in pre mode,
       # hence doing it here.) Idempotent.
-      - name: Point latest at the published prerelease
+      # The pre-mode tag (`alpha` in .changeset/pre.json) follows too: changesets
+      # publishes the prerelease to `latest`, so without this step that tag stays on
+      # the first prerelease ever published.
+      - name: Point latest and the pre-mode tag at the published prerelease
         if: steps.changesets.outputs.published == 'true'
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
@@ -92,11 +95,17 @@ jobs:
             echo "//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}" > ~/.npmrc
           fi
           echo "npm version: $(npm --version)   (dist-tag over OIDC needs >= 11.21)"
+          tags="latest"
+          if [ -f .changeset/pre.json ]; then
+            tags="latest $(node -p 'require("./.changeset/pre.json").tag')"
+          fi
           node -e '
             for (const { name, version } of JSON.parse(process.env.PUBLISHED)) {
                 console.log(`${name}@${version}`);
             }
           ' | while read -r spec; do
-            echo "dist-tag add $spec latest"
-            npm dist-tag add "$spec" latest
+            for tag in $tags; do
+              echo "dist-tag add $spec $tag"
+              npm dist-tag add "$spec" "$tag"
+            done
           done

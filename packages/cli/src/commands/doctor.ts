@@ -16,7 +16,7 @@ export interface DoctorProbes {
     agentBrowser(): string | null;
 }
 
-const REQUIRED_NODE = [20, 19] as const;
+const REQUIRED_NODE = [22, 12] as const;
 
 export const defaultProbes: DoctorProbes = {
     nodeVersion: () => process.versions.node,

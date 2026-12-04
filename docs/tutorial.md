@@ -5,7 +5,7 @@ to gain, the code, what actually happened, and a checkpoint you can see. At the 
 have written the [landing example](../examples/landing) yourself — *and* pinned it with a
 contract so it can never silently regress.
 
-Time: ~30 minutes. Prereqs: Node ≥ 20.19, any bundler (we use vite).
+Time: ~30 minutes. Prereqs: Node ≥ 22.12, any bundler (we use vite).
 
 ```bash
 npm create vite@latest fluid-landing -- --template vanilla-ts
