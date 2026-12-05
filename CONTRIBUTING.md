@@ -36,7 +36,8 @@ development.
    ```
 
    Pick the packages and semver bump; write a short, user-facing description. Docs/CI-only changes
-   don't need one.
+   don't need one. A fix that can fail a page that passed before (a constraint that measures more
+   accurately) is a **minor**, not a patch: see [Stability](README.md#stability).
 
 4. Open a pull request. Keep it focused — one concern per PR.
 

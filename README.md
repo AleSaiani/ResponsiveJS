@@ -13,16 +13,9 @@ express, and *verify* the rendered result at every width with an exit code your 
 📖 **[responsivejs.com](https://responsivejs.com)** — docs, live demos and the API reference.
 Everything is also in [`docs/`](docs/README.md), which is where the site reads it from.
 
-> ### 🚧 Alpha — `1.0.0-alpha`
->
-> The version number says where the API is heading; **alpha** says it has not met real users
-> yet. The **verification half is the mature one** — it runs in this repository's own CI against
-> [this site's contract](site/site.contract.json), 1500+ checks at 8 widths, every build. The
-> **authoring surface may still move**: breaking changes go in the changelog with the reason,
-> and there has already been one (a container-bound value must now declare its range).
->
-> Note for semver: prereleases are excluded from `^1.0.0` ranges. `npm i` installs it because
-> `latest` points here; a hand-written `^1.0.0` will not.
+> **1.0 — stable.** Semver covers the API, the contract format and the report JSON. See
+> [Stability](#stability) for what it does not cover. Coming from an alpha? Read
+> [Migrating to 1.0](docs/guides/migrating-to-1.0.md).
 
 ---
 
@@ -137,8 +130,9 @@ Outside semver, free to change in any release:
 
 One more thing to know when you pin a version: a release may make the oracle *more accurate*,
 and an accurate measurement can fail a page that passed before. For example, contrast is now
-measured through `opacity` and modern color spaces. Such fixes ship as patches, each in the
-changelog with its reason. For a verdict that never moves, pin the exact version in CI.
+measured through `opacity` and modern color spaces. Such fixes ship as **minor** releases, each
+in the changelog with its reason; a patch never makes a passing page fail. Use `~1.x.y` in CI
+and the verdict only moves when you upgrade on purpose.
 
 ## Documentation
 
