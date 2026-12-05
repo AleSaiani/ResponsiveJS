@@ -87,6 +87,10 @@ Round-trip guarantee: `parseContract(JSON.stringify(builder))` is the identity. 
 suffix. `withRuleIds(rules)` is the same derivation, exported for tools that build contracts
 another way.
 
+Ranges are inclusive at both ends and apply to the widths the contract sweeps. `.below(768)` is
+`{ max: 767 }`, so it assumes whole-pixel widths: a swept width of `767.5` is in neither
+`.below(768)` nor `.from(768)`. List whole pixels in `widths`.
+
 ## Loader
 
 - `parseContract(json | object): DesignContract` — throws `ContractValidationError` with all

@@ -130,8 +130,9 @@ Outside semver, free to change in any release:
 
 One more thing to know when you pin a version: a release may make the oracle *more accurate*,
 and an accurate measurement can fail a page that passed before. For example, contrast is now
-measured through `opacity` and modern color spaces. Such fixes ship as patches, each in the
-changelog with its reason. For a verdict that never moves, pin the exact version in CI.
+measured through `opacity` and modern color spaces. Such fixes ship as **minor** releases, each
+in the changelog with its reason; a patch never makes a passing page fail. Use `~1.x.y` in CI
+and the verdict only moves when you upgrade on purpose.
 
 ## Documentation
 
