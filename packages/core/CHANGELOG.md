@@ -1,5 +1,60 @@
 # @responsivejs/core
 
+## 1.0.0
+
+### Patch Changes
+
+- [#46](https://github.com/AleSaiani/ResponsiveJS/pull/46) [`35d604e`](https://github.com/AleSaiani/ResponsiveJS/commit/35d604e935de009954ecee0c6edf615e8dbdc952) Thanks [@AleSaiani](https://github.com/AleSaiani)! - **Contract fixes from the pre-1.0 audit.**
+  
+  - **Breaking — `ContractBuilder.toJSON()` returns the contract object, not a string.** This follows the `JSON.stringify` protocol. Before, a builder nested in another object was serialized as an escaped string. To write a file, use `JSON.stringify(builder, null, 2)`.
+  - An authored rule whose targets exist but that ran zero checks now fails as `contract.noTargets`, and its detail says it "checked nothing". One example is `breakpointSafe` with no swept width near its breakpoint. Before, it passed without measuring anything.
+  - The loader is as strict as the published schema. It now rejects:
+    - a non-string `name` or `description` (contract or rule);
+    - `args: null`;
+    - empty selector or number lists, which checked nothing.
+  - A derived rule id (`rule-<n>-<assert>`) never collides with an explicit one: it gets a `-2` suffix instead. The builder and verification now share one derivation, `withRuleIds`, which is exported.
+  - `StoreQuery.at()` picks the nearest *measured* width. If the store has none, it throws a clear error instead of a `TypeError`.
+  - `storeFromJSON` checks the shape of what it is given and names the field that is wrong.
+
+- [#43](https://github.com/AleSaiani/ResponsiveJS/pull/43) [`91f8e24`](https://github.com/AleSaiani/ResponsiveJS/commit/91f8e248a3f160a618993b5a52b1afca3f8657e9) Thanks [@AleSaiani](https://github.com/AleSaiani)! - **Contrast is measured as the user sees it.** Four ways the collector passed unreadable text:
+  
+  - A translucent element measured first no longer leaks its background into its siblings: each node caches its own composite.
+  - `oklch()`, `lab()` and `color()` backgrounds are no longer read as transparent. The engine resolves every computed color to sRGB, which matters for Tailwind v4.
+  - `color(srgb …)` text, which is what `color-mix()` and relative colors compute to, is no longer treated as opaque black.
+  - `opacity` on the text and on its ancestors, up to the node that paints the background, now fades the text.
+  
+  Core `contrastRatio` now composites a translucent background over the white canvas instead of reading it as opaque.
+
+- [#40](https://github.com/AleSaiani/ResponsiveJS/pull/40) [`8821604`](https://github.com/AleSaiani/ResponsiveJS/commit/88216047b9a9a8107e162112424c59a104106ebd) Thanks [@AleSaiani](https://github.com/AleSaiani)! - **`fit(points, domain)`** — the inverse of `sample`: given measured `[width, value]` points, the
+  curve kind, min and max of the `fluid(min, max, { curve })` that draws them, with its RMSE. The
+  candidates are the curves the runtime writes; the simplest wins a near-tie. Exported from the root
+  and from `@responsivejs/core/fit`.
+
+- [#37](https://github.com/AleSaiani/ResponsiveJS/pull/37) [`1abe294`](https://github.com/AleSaiani/ResponsiveJS/commit/1abe294f0a39c2aaaad6c3914df3e7faec44dd0b) Thanks [@AleSaiani](https://github.com/AleSaiani)! - **Breaking — Node 20 is no longer supported.** Every package now declares `engines.node >=22.12`,
+  and `rjs doctor` flags anything older. Node 20 reached end of life in April 2026; CI no longer
+  tests it. Browser code is unaffected: the floor applies to the tools that run in Node
+  (`cli`, `design`) and to installs that enforce `engines`.
+
+- [#48](https://github.com/AleSaiani/ResponsiveJS/pull/48) [`a257bd4`](https://github.com/AleSaiani/ResponsiveJS/commit/a257bd49ea9b98243900fe0ca6aeb13e03a4d92f) Thanks [@AleSaiani](https://github.com/AleSaiani)! - **1.0.0 — stable.** Semver now covers the documented API of the eight packages, including the `rjs` commands, flags and exit codes. It also covers the contract format (`"version": 1`) and the report and store JSON (`"formatVersion": 1`). The aesthetic score values, `calibrate()` and the devtool extension stay experimental. Coming from `1.0.0-alpha.0` or `alpha.1`? Every breaking change is listed, with what to change, in [Migrating to 1.0](https://responsivejs.com/docs/guides/migrating-to-1.0).
+
+- [#39](https://github.com/AleSaiani/ResponsiveJS/pull/39) [`ba9f356`](https://github.com/AleSaiani/ResponsiveJS/commit/ba9f35602a90a17305d53c2961d1c3187b38d8f3) Thanks [@AleSaiani](https://github.com/AleSaiani)! - The JSON formats say what they are, before 1.0 freezes them.
+  
+  **Breaking:**
+  
+  - **`Violation.width` is optional.** A violation that belongs to no single width — `contract.noTargets`,
+    `analyze.noTargets`, `contract.noChecks`, a score checked on the average — has no `width` key,
+    instead of `width: 0`. `summary.byWidth` counts only violations that have one.
+  - **A contract sweeps one axis.** `viewport` and `container` together are rejected by the loader and
+    the JSON Schema; before, `container` silently won.
+  
+  **Added:**
+  
+  - `formatVersion: 1` on `UnifiedReport`, `ContractReport` and serialized stores. `storeFromJSON`
+    refuses a version it does not know and still reads stores written before this field existed.
+  - `axis: 'viewport' | 'container'` on both reports, on `SnapshotStore` (absent: viewport) and on
+    serialized stores. A harness sweep marks its store `container`; `MeasurementSource.axis` says
+    what a source's `setViewport` resizes.
+
 ## 1.0.0-alpha.1
 
 ### Patch Changes

@@ -1,5 +1,27 @@
 # @responsivejs/runtime
 
+## 1.0.0
+
+### Patch Changes
+
+- [#37](https://github.com/AleSaiani/ResponsiveJS/pull/37) [`1abe294`](https://github.com/AleSaiani/ResponsiveJS/commit/1abe294f0a39c2aaaad6c3914df3e7faec44dd0b) Thanks [@AleSaiani](https://github.com/AleSaiani)! - **Breaking — Node 20 is no longer supported.** Every package now declares `engines.node >=22.12`,
+  and `rjs doctor` flags anything older. Node 20 reached end of life in April 2026; CI no longer
+  tests it. Browser code is unaffected: the floor applies to the tools that run in Node
+  (`cli`, `design`) and to installs that enforce `engines`.
+
+- [#48](https://github.com/AleSaiani/ResponsiveJS/pull/48) [`a257bd4`](https://github.com/AleSaiani/ResponsiveJS/commit/a257bd49ea9b98243900fe0ca6aeb13e03a4d92f) Thanks [@AleSaiani](https://github.com/AleSaiani)! - **1.0.0 — stable.** Semver now covers the documented API of the eight packages, including the `rjs` commands, flags and exit codes. It also covers the contract format (`"version": 1`) and the report and store JSON (`"formatVersion": 1`). The aesthetic score values, `calibrate()` and the devtool extension stay experimental. Coming from `1.0.0-alpha.0` or `alpha.1`? Every breaking change is listed, with what to change, in [Migrating to 1.0](https://responsivejs.com/docs/guides/migrating-to-1.0).
+
+- [#44](https://github.com/AleSaiani/ResponsiveJS/pull/44) [`e0bfe05`](https://github.com/AleSaiani/ResponsiveJS/commit/e0bfe055e104b24c089aefb08519b22667558342) Thanks [@AleSaiani](https://github.com/AleSaiani)! - **The static and JS halves agree at every width, fractional ones included.**
+  
+  - `breakpoint.below()` without a fallback and `breakpoint.between()` now compile to `(width < N)` instead of `max-width: N-1px`. Before, the gap (N-1, N) went to neither branch in CSS but to the branch in JS. The gap is real: container widths are fractional.
+  - Container-bound values no longer round the container's width. A 399.84px container now counts as below a 400px threshold, as `@container` sees it.
+  - Numbers on grid lines (`grid-column`, `grid-row-*`, `grid-area`), counts (`animation-iteration-count`, `line-clamp`), `tab-size` and SVG opacities no longer get `px`. Before, `px` made the declaration invalid.
+  - Custom property names are kept as written: `--gapSize` stays `--gapSize`.
+  - A `</` inside a value is emitted as `<\/`, so `renderStatic()` output cannot close the `<style>` a server inlines it into.
+  - With a single configured breakpoint, `fluid()` without `from`/`to` throws at the call site with an explanation. Before, it resolved as a step in JS and threw at emission.
+- Updated dependencies [[`35d604e`](https://github.com/AleSaiani/ResponsiveJS/commit/35d604e935de009954ecee0c6edf615e8dbdc952), [`91f8e24`](https://github.com/AleSaiani/ResponsiveJS/commit/91f8e248a3f160a618993b5a52b1afca3f8657e9), [`8821604`](https://github.com/AleSaiani/ResponsiveJS/commit/88216047b9a9a8107e162112424c59a104106ebd), [`1abe294`](https://github.com/AleSaiani/ResponsiveJS/commit/1abe294f0a39c2aaaad6c3914df3e7faec44dd0b), [`a257bd4`](https://github.com/AleSaiani/ResponsiveJS/commit/a257bd49ea9b98243900fe0ca6aeb13e03a4d92f), [`ba9f356`](https://github.com/AleSaiani/ResponsiveJS/commit/ba9f35602a90a17305d53c2961d1c3187b38d8f3)]:
+  - @responsivejs/core@1.0.0
+
 ## 1.0.0-alpha.1
 
 ### Patch Changes
