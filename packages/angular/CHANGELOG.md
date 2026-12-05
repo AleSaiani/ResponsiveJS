@@ -1,5 +1,18 @@
 # @responsivejs/angular
 
+## 1.0.0
+
+### Patch Changes
+
+- [#37](https://github.com/AleSaiani/ResponsiveJS/pull/37) [`1abe294`](https://github.com/AleSaiani/ResponsiveJS/commit/1abe294f0a39c2aaaad6c3914df3e7faec44dd0b) Thanks [@AleSaiani](https://github.com/AleSaiani)! - **Breaking — Node 20 is no longer supported.** Every package now declares `engines.node >=22.12`,
+  and `rjs doctor` flags anything older. Node 20 reached end of life in April 2026; CI no longer
+  tests it. Browser code is unaffected: the floor applies to the tools that run in Node
+  (`cli`, `design`) and to installs that enforce `engines`.
+
+- [#48](https://github.com/AleSaiani/ResponsiveJS/pull/48) [`a257bd4`](https://github.com/AleSaiani/ResponsiveJS/commit/a257bd49ea9b98243900fe0ca6aeb13e03a4d92f) Thanks [@AleSaiani](https://github.com/AleSaiani)! - **1.0.0 — stable.** Semver now covers the documented API of the eight packages, including the `rjs` commands, flags and exit codes. It also covers the contract format (`"version": 1`) and the report and store JSON (`"formatVersion": 1`). The aesthetic score values, `calibrate()` and the devtool extension stay experimental. Coming from `1.0.0-alpha.0` or `alpha.1`? Every breaking change is listed, with what to change, in [Migrating to 1.0](https://responsivejs.com/docs/guides/migrating-to-1.0).
+- Updated dependencies [[`1abe294`](https://github.com/AleSaiani/ResponsiveJS/commit/1abe294f0a39c2aaaad6c3914df3e7faec44dd0b), [`a257bd4`](https://github.com/AleSaiani/ResponsiveJS/commit/a257bd49ea9b98243900fe0ca6aeb13e03a4d92f), [`e0bfe05`](https://github.com/AleSaiani/ResponsiveJS/commit/e0bfe055e104b24c089aefb08519b22667558342)]:
+  - @responsivejs/runtime@1.0.0
+
 ## 1.0.0-alpha.1
 
 ### Patch Changes
