@@ -11,7 +11,7 @@
     },
     "devDependencies": {
         "vitepress": "2.0.0-alpha.21",
-        "@playwright/test": "^1.65.1"
+        "@playwright/test": "^1.65.2"
     },
     "dependencies": {
         "@responsivejs/runtime": "workspace:^",
