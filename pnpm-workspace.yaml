@@ -6,3 +6,6 @@ packages:
 # pnpm 10 blocks postinstall build scripts by default; vitest → vite → esbuild needs its install script.
 onlyBuiltDependencies:
     - esbuild
+
+overrides:
+    'minimatch@>=11.0.0 <11.0.25': 11.0.25
