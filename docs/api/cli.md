@@ -6,6 +6,8 @@ agent-loop-ready: `0` pass, `1` violations, `2` usage/run error.
 
 ```
 rjs analyze <url>              sweep + oracle (constraints + a11y; --score adds the heuristic)
+rjs discover <url>             find observed layout transitions
+rjs diff <before> <after>      compare geometry and constraint violations
 rjs audit <url>                one-shot HTML report with screenshots
 rjs verify <contract> <url>    execute a design contract against a live page
 rjs record <contract> <url>    measure and pin baseline curves into the contract
@@ -20,15 +22,19 @@ rjs doctor                     check drivers and environment readiness
 | --- | --- | --- |
 | `-d, --driver` | `auto` \| `playwright` \| `agent-browser` | `auto` |
 | `-w, --widths` | comma-separated widths (`320,768,1280`) | contract / built-in sweep |
-| `-s, --selectors` | comma-separated selectors (analyze) | landmark set |
+| `-s, --selectors` | comma-separated selectors (analyze, discover, diff) | landmark set |
 | `-f, --format` | `console` \| `json` \| `sarif` (contract SARIF carries each rule's authored intent) | `console` |
 | `-o, --out` | write the report (or recorded contract) to a file | stdout |
 | `--height` | viewport height | `900` |
 | `--touch-min` | touch-target minimum px (analyze) | `24` (WCAG AA; platform is 44–48) |
 | `--scroll` | scroll-sweep below-the-fold content | off |
 | `--no-a11y` | skip axe (analyze) | axe runs when available |
+| `--suggest` | trial CSS candidates in analyze (console or JSON) | off |
+| `--tolerance` | ignore geometry deltas up to this many pixels in diff | 2 |
+| `--adaptive` | refine wide gaps and detected layout transitions in analyze | off |
+| `--max-samples` | enable adaptive sampling and cap total widths, including seeds (2 to 1024) | 32 |
 | `--score` | also compute the aesthetic score (analyze; a heuristic, so opt-in) | off |
-| `--strict` | fail on warnings too (analyze, verify, audit) | errors only |
+| `--strict` | fail on warnings too, or on any reported change or regression in diff | errors only |
 | `--headed` | show the browser window (playwright) | headless |
 | `--vs <url>` | audit a second site side by side (audit) | — |
 | `--crawl` | follow same-origin links (audit) | off |
@@ -54,7 +60,9 @@ driver `auto` will pick. Exit `0` = at least one driver usable, `1` = none.
 
 ## `audit` — the report you hand to someone
 
-`rjs audit <url>` is analyze packaged as a deliverable: full oracle + per-width screenshots,
+`rjs discover <url>             find observed layout transitions
+rjs diff <before> <after>      compare geometry and constraint violations
+rjs audit <url>` is analyze packaged as a deliverable: full oracle + per-width screenshots,
 rendered into one **self-contained HTML file** (`rjs-audit.html` by default) — images
 embedded, violation rectangles drawn as overlays from the *measured* rects, apply-verbatim
 fixes tabled, provenance owners named. Nothing to install for the reader.
