@@ -25,6 +25,16 @@ pnpm install
 Tests and typecheck resolve `@responsivejs/core` straight from source — no build needed during
 development.
 
+### Runtime performance
+
+After building and installing Playwright Chromium, run `pnpm bench:runtime`. It compares
+selector CSS and forced JS with 100, 1,000 and 10,000 elements. The resize median includes
+Playwright transport, two animation frames and a layout read. Heap changes after forced GC
+and repeated mounting are noisy. Compare these numbers on the same host. The command gates
+on gzip bytes (20,000 global and 10,000 for a bundled fluid export), zero remaining manifest
+entries and inline style mutations on resize (zero for CSS, at most one per element per
+resize for JS, with activity required across the run).
+
 ## Making a change
 
 1. Fork and branch from `main`.

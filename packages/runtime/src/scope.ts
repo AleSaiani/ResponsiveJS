@@ -34,8 +34,16 @@ export function scope(): Scope {
             if (disposed) return;
             disposed = true;
             // reverse order: constructs created later may depend on earlier ones
-            for (let i = held.length - 1; i >= 0; i--) held[i].dispose();
-            held.length = 0;
+            const errors: unknown[] = [];
+            while (held.length) {
+                try {
+                    held.pop()!.dispose();
+                } catch (error) {
+                    errors.push(error);
+                }
+            }
+            if (errors.length === 1) throw errors[0];
+            if (errors.length) throw new AggregateError(errors, 'r$: scope cleanup failed');
         },
     };
 }
