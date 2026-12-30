@@ -7,6 +7,10 @@ import { createServer } from '../src/server.js';
 
 it('serves all seven tools via MCP against an isolated fixture', async () => {
     const site = http((req, res) => {
+        if (req.url === '/redirect') {
+            res.writeHead(302, { location: 'http://localhost:5000/' }).end();
+            return;
+        }
         res.setHeader('content-type', 'text/html');
         res.end(`<!doctype html><html lang="en"><title>test</title>
             <style>button{width:12px;height:12px;padding:0}
@@ -21,7 +25,7 @@ it('serves all seven tools via MCP against an isolated fixture', async () => {
     if (!address || typeof address === 'string') throw new Error('No fixture port');
     const url = 'http://127.0.0.1:' + address.port;
     const client = new Client({ name: 'test', version: '1' });
-    const server = createServer();
+    const server = createServer(url);
     const [a, b] = InMemoryTransport.createLinkedPair();
     try {
         await server.connect(a);
@@ -32,6 +36,17 @@ it('serves all seven tools via MCP against an isolated fixture', async () => {
             expect(result.isError, JSON.stringify(result.content)).toBeFalsy();
             return JSON.parse((result.content as { text: string }[])[0].text);
         };
+        const denied = await client.callTool({ name: 'analyze_page', arguments: { url: 'http://localhost:5000/' } });
+        expect(denied.isError).toBe(true);
+        const redirect = await client.callTool({ name: 'inspect_element', arguments: {
+            url: url + '/redirect', selector: 'body', widths: [320],
+        } });
+        expect(redirect.isError).toBe(true);
+        expect(JSON.stringify(redirect.content)).toContain('ERR_BLOCKED_BY_CLIENT');
+        const large = await client.callTool({ name: 'verify_contract', arguments: {
+            url, contract: { version: 1, viewport: { widths: [20000] }, rules: [] },
+        } });
+        expect(large.isError).toBe(true);
         const widths = [320, 384];
         const page = { widths, selectors: ['main', 'button'] };
         expect((await call('analyze_page', page)).pass).toBe(false);

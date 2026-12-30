@@ -54,7 +54,10 @@ function deriveWidths(parsed: DesignContract, rules: ContractRule[]): number[] {
         const step = vp.step ?? 50;
         if (!(step > 0)) throw new Error(`r$: sweep step must be > 0, got ${step}`);
         widths = [];
-        for (let w = vp.from; w <= vp.to; w += step) widths.push(w);
+        for (let w = vp.from; w <= vp.to; w += step) {
+            if (w + step === w) throw new Error('r$: sweep step too small to advance the width');
+            widths.push(w);
+        }
     } else widths = [...DEFAULT_WIDTHS];
 
     // breakpointSafe needs bp±1 samples to be meaningful.

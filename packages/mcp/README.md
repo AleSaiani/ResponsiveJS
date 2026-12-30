@@ -2,8 +2,16 @@
 
 A local MCP server over standard input and output. It launches a fresh headless
 Chromium browser for each call and closes it even on errors. Use trusted HTTP(S)
-URLs reachable from the host, including your local dev server. The browser has
-the host's network access. No user browser profile or filesystem tools are exposed.
+URLs. Set `RJS_MCP_ORIGINS` to a comma-separated list of exact origins including
+scheme and port. With no configured origins all tool URLs are rejected. Include
+asset origins for fonts and stylesheets. The server filters HTTP requests and
+redirects, allows GET, HEAD and OPTIONS, and disables service workers and WebSockets.
+Pages requiring other methods or blocked resources may render differently. Only use
+trusted sites. Browser request filtering does not provide OS network isolation.
+
+Two browser tasks can run at once. Each browser has a two-minute lifetime.
+Contract sweeps are checked after expanding breakpoint samples (128 widths,
+100 selectors, maximum dimension 16384px).
 
 ## Run from the repository
 
@@ -15,6 +23,7 @@ and `pnpm build`. Configure your MCP client with the absolute path to the built 
   "mcpServers": {
     "responsivejs": {
       "command": "node",
+      "env": { "RJS_MCP_ORIGINS": "http://localhost:3000,http://localhost:4173" },
       "args": ["C:/RIA/ResponsiveJS/packages/mcp/dist/bin.js"]
     }
   }

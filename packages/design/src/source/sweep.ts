@@ -19,7 +19,10 @@ export function resolveWidths(opts: Pick<SweepOptions, 'widths' | 'from' | 'to' 
         // a step <= 0 (or NaN) would never reach `to`: an endless sweep
         if (!(step > 0)) throw new Error(`r$: sweep step must be > 0, got ${step}`);
         const widths: number[] = [];
-        for (let w = opts.from; w <= opts.to; w += step) widths.push(w);
+        for (let w = opts.from; w <= opts.to; w += step) {
+            if (w + step === w) throw new Error('r$: sweep step too small to advance the width');
+            widths.push(w);
+        }
         return widths;
     }
     return [...DEFAULT_WIDTHS];
