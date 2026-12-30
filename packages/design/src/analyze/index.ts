@@ -23,6 +23,8 @@ export interface AnalyzeOptions extends AnalyzeStoreOptions {
     to?: number;
     step?: number;
     height?: number;
+    /** true uses 32 total widths, a number sets the total budget. */
+    adaptive?: boolean | number;
     scroll?: boolean;
     scrollSteps?: number;
     /** Capture a viewport screenshot per width into store.screenshots. */
@@ -42,12 +44,15 @@ export async function analyze(opts: AnalyzeOptions): Promise<UnifiedReport> {
         throw new Error('r$: analyze() needs a source (MeasurementSource) or a store (SnapshotStore)');
     }
 
+    if (givenStore && opts.adaptive) throw new Error('r$: adaptive sampling requires a live sweep');
+    let adaptive: UnifiedReport['adaptive'];
     let store = givenStore;
     if (!store) {
         if (!opts.selectors || opts.selectors.length === 0) {
             throw new Error('r$: analyze() needs selectors to sweep');
         }
-        store = await sweepSource(source!, {
+        const swept = await sweepSource(source!, {
+            adaptive: opts.adaptive,
             url: opts.url ?? '',
             selectors: opts.selectors,
             widths: opts.widths,
@@ -59,6 +64,8 @@ export async function analyze(opts: AnalyzeOptions): Promise<UnifiedReport> {
             scrollSteps: opts.scrollSteps,
             screenshots: opts.screenshots,
         });
+        store = swept;
+        adaptive = swept.adaptive;
     }
 
     const baseline = analyzeStore(store, opts);
@@ -91,7 +98,7 @@ export async function analyze(opts: AnalyzeOptions): Promise<UnifiedReport> {
     const total = baseline.total + axeViolations.length + axePasses;
     const failed = baseline.failed + axeViolations.length;
 
-    return finalizeReport(
+    const report = finalizeReport(
         { pass: violations.length === 0, total, passed: Math.max(0, total - failed), failed, violations },
         {
             scores: baseline.scores,
@@ -104,4 +111,6 @@ export async function analyze(opts: AnalyzeOptions): Promise<UnifiedReport> {
             manifest: store.manifest,
         },
     );
+    if (adaptive) report.adaptive = adaptive;
+    return report;
 }

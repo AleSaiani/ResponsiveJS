@@ -5,10 +5,11 @@
 
 import type { SnapshotStore, SweepOptions, ViewportSnapshot } from '@responsivejs/core/types';
 import { DEFAULT_WIDTHS } from '@responsivejs/core/types';
+import { refine, type AdaptiveCoverage } from './adaptive.js';
 import type { MeasurementSource } from './types.js';
 
 /** Source-level sweeps may omit `url` (pre-navigated / attached sources). */
-export type SourceSweepOptions = Omit<SweepOptions, 'url'> & { url?: string };
+export type SourceSweepOptions = Omit<SweepOptions, 'url'> & { url?: string; adaptive?: boolean | number; beforeMeasure?: (width: number) => Promise<void> };
 
 /** Resolve sweep options to a concrete sorted list of widths. */
 export function resolveWidths(opts: Pick<SweepOptions, 'widths' | 'from' | 'to' | 'step'>): number[] {
@@ -67,8 +68,14 @@ async function measureWithScroll(
 }
 
 /** Sweep a source across widths, producing a SnapshotStore. */
-export async function sweepSource(source: MeasurementSource, opts: SourceSweepOptions): Promise<SnapshotStore> {
-    const widths = resolveWidths(opts);
+export async function sweepSource(source: MeasurementSource, opts: SourceSweepOptions): Promise<SnapshotStore & { adaptive?: AdaptiveCoverage }> {
+    const seeds = resolveWidths(opts);
+    const budget = opts.adaptive === true ? 32 : opts.adaptive ?? false;
+    const widths = budget === false ? seeds : [...new Set(seeds)];
+    if (budget !== false && (!Number.isSafeInteger(budget) || budget < widths.length || budget > 1024 ||
+        widths.length < 2 || widths.some((w) => !Number.isSafeInteger(w) || w < 1))) {
+        throw new Error('r$: adaptive sweep needs at least two distinct positive integer widths and a total integer budget covering them (maximum 1024)');
+    }
     const height = opts.height || 900;
     const snapshots = new Map<number, ViewportSnapshot>();
 
@@ -85,17 +92,21 @@ export async function sweepSource(source: MeasurementSource, opts: SourceSweepOp
 
     let manifest: SnapshotStore['manifest'];
     const screenshots = opts.screenshots ? new Map<number, Uint8Array>() : undefined;
-    for (const w of widths) {
+    const measure = async (w: number) => {
         await source.setViewport(w, height);
+        await opts.beforeMeasure?.(w);
         const snapshot = opts.scroll
             ? await measureWithScroll(source, opts.selectors, height, opts.scrollSteps ?? 3)
             : await source.measure(opts.selectors);
         snapshots.set(w, snapshot);
         if (snapshot.manifest) manifest = snapshot.manifest;
         if (screenshots) screenshots.set(w, await source.screenshot!());
-    }
+    };
+    for (const w of widths) await measure(w);
+    const adaptive = budget === false ? undefined : await refine(widths, snapshots, budget, measure);
 
     return {
+        ...(adaptive && { adaptive }),
         snapshots,
         widths,
         selectors: opts.selectors,
