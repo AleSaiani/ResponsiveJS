@@ -165,6 +165,8 @@ export { calibrate, DEFAULT_WEIGHTS as CALIBRATION_DEFAULTS, type CalibrationSam
 export { applyDesignSystem, type DesignSystemConfig, type ValidationSelectors } from './constraints/design-system.js';
 
 // ─── F3: unified oracle + MeasurementSource ─────────────────────────────
+export { compareLayouts, discoverBreakpoints, inspectLayout } from './layout-analysis.js';
+export { suggestFixes, type StyleCandidate, type FixTrial } from './analyze/suggest.js';
 export { analyze, type AnalyzeOptions } from './analyze/index.js';
 export {
     analyzeStore,
@@ -198,6 +200,8 @@ export { renderAuditHTML, type PageAudit } from './report/html.js';
 export { Asserter } from './constraints/index.js';
 
 // ─── F5: design-contract execution ──────────────────────────────────────
+export { verifyScenarios, type ContractScenario } from './contract/scenarios.js';
+export type { AdaptiveCoverage } from './source/adaptive.js';
 export { verifyContract, recordBaseline } from './contract/verify.js';
 export {
     contractSweepPlan,

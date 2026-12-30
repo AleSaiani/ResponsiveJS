@@ -2,7 +2,7 @@
  * rjs analyze <url> — sweep + unified oracle, driver-pluggable.
  */
 
-import { analyze, formatConsole, formatJSON, formatSARIF, LANDMARK_SELECTORS, type UnifiedReport } from '@responsivejs/design';
+import { analyze, suggestFixes, formatConsole, formatJSON, formatSARIF, LANDMARK_SELECTORS, type UnifiedReport } from '@responsivejs/design';
 import type { CliIo, SharedOptions } from '../main.js';
 import { cliVersion } from '../version.js';
 
@@ -13,13 +13,15 @@ export async function runAnalyze(url: string, opts: SharedOptions, io: CliIo): P
     const driver = await io.resolveDriver(opts.driver, { headed: opts.headed });
     let report: UnifiedReport;
     try {
-        report = await analyze({
+        const run = opts.suggest ? suggestFixes : analyze;
+        report = await run({
             source: driver.source,
             url,
             selectors: opts.selectors ?? DEFAULT_SELECTORS,
             // selectors the user typed must each exist; the default set need not
             requireEverySelector: opts.selectors !== undefined,
             widths: opts.widths,
+            adaptive: opts.adaptive,
             height: opts.height,
             scroll: opts.scroll,
             ...(opts.a11y ? {} : { a11y: false as const }),

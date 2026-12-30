@@ -59,6 +59,8 @@ export interface AnalyzeStoreOptions {
 }
 
 export interface UnifiedReport extends Report {
+    trials?: import('./suggest.js').FixTrial[];
+    adaptive?: import('../source/adaptive.js').AdaptiveCoverage;
     /** Shape of this report. Bumped only by a breaking change to it. */
     formatVersion: 1;
     /** The axis `widths` (and every violation's `width`) lie on. */

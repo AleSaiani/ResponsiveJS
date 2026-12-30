@@ -41,6 +41,14 @@ export function formatConsole(report: Report): string {
         return lines.join('\n');
     }
 
+    for (const trial of report.trials ?? []) {
+        lines.push(`  ${trial.verified ? 'verified' : 'rejected'}: ${trial.selector} ${JSON.stringify(trial.styles)} (${trial.resolved.length} resolved, ${trial.introduced.length} introduced)`);
+    }
+    if (report.adaptive) {
+        const { budget, maxGap, transitions } = report.adaptive;
+        lines.push(`Adaptive sweep: ${report.widths.length}/${budget} widths, largest gap ${maxGap}px`);
+        if (transitions.length) lines.push(`  Layout transitions (px): ${transitions.map((pair) => pair.join('-')).join(', ')}`);
+    }
     const { summary } = report;
     lines.push(
         report.pass
@@ -130,7 +138,7 @@ export function formatContractConsole(report: ContractReport): string {
     lines.push(
         report.pass
             ? `r$ contract${name} ✓ ${report.passed}/${report.total} checks${notes.length > 0 ? ` (${notes.join(', ')} — no errors)` : ''}`
-            : `r$ contract${name} ✗ ${report.failed} violations (${report.total} checks)`,
+            : `r$ contract${name} ✗ ${report.violations.length} violations (${report.total} checks)`,
     );
 
     for (const rule of report.rules) {
@@ -151,6 +159,10 @@ export function formatContractConsole(report: ContractReport): string {
         if (rule.violations.length > 5) lines.push(`    … and ${rule.violations.length - 5} more`);
     }
 
+    const attributed = new Set(report.rules.map((rule) => rule.ruleId));
+    for (const v of report.violations) {
+        if (v.rule.startsWith('contract.') && !attributed.has(v.ruleId ?? '')) lines.push(`  \u2717 ${v.rule}: ${v.detail}`);
+    }
     for (const s of report.score ?? []) {
         if (!s.pass) {
             lines.push(`  ✗ score.${s.metric}${s.scope ? ` (${s.scope})` : ''}: ${s.actual.toFixed(3)} < ${s.min}`);
@@ -169,6 +181,7 @@ export function formatContractCompact(report: ContractReport): string {
     const name = report.contract.name ?? 'contract';
     if (report.pass) return `r$ ${name} PASS (${report.total} checks)`;
     const failedRules = report.rules.filter((r) => !r.pass && !r.skipped).map((r) => r.ruleId);
+    if (!failedRules.length) failedRules.push(...new Set(report.violations.map((v) => v.rule)));
     return `r$ ${name} FAIL ${report.failed}/${report.total} — rules: ${failedRules.join(',')}`;
 }
 
