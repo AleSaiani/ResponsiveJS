@@ -214,7 +214,8 @@ export class Asserter {
         );
         // One check can emit several violations (minSize can fail width AND
         // height): failed counts CHECKS, so passed can never go negative.
-        const failedChecks = new Set(violations.map((v) => `${v.rule}|${v.element ?? ''}|${v.width}`)).size;
+        const distinct = new Set(violations.map((v) => `${v.rule}|${v.element ?? ''}|${v.width}`));
+        const failedChecks = Math.min(this.ctx.checks, distinct.size);
         return {
             pass: violations.length === 0,
             total: this.ctx.checks,

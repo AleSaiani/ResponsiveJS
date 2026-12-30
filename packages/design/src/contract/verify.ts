@@ -103,6 +103,8 @@ function verifyStore(input: DesignContract | object, store: SnapshotStore): Cont
     const ruleResults: RuleResult[] = [];
     const allViolations: ContractViolation[] = [];
     let totalChecks = 0;
+    // Diagnostics about missing measurements are violations, not executed checks.
+    let failedChecks = 0;
 
     for (const rule of rules) {
         const scoped = subStore(store, rule.when, cache);
@@ -137,6 +139,7 @@ function verifyStore(input: DesignContract | object, store: SnapshotStore): Cont
         compileRule(asserter, rule);
         const report = asserter.report();
         totalChecks += report.total;
+        failedChecks += report.failed;
 
         // Its targets exist, yet the rule had nothing to measure (breakpointSafe
         // with no swept width around its breakpoint, a minSize on inline boxes):
@@ -181,6 +184,17 @@ function verifyStore(input: DesignContract | object, store: SnapshotStore): Cont
         if (scoped.widths.length === 0) return;
         const result = req.scope ? scoreSubtree(scoped, req.scope) : scoreFromStore(scoped);
 
+        if (req.scope && !result.perWidth.size) {
+            allViolations.push({
+                rule: 'contract.noTargets',
+                ruleId: `score-${n + 1}`,
+                element: req.scope,
+                severity: 'error',
+                detail: `No score could be measured for '${req.scope}' at ${scoped.widths.join(', ')}px. Check the scope selector.`,
+            });
+            return;
+        }
+
         const checks: [AestheticMetricName, number][] = [];
         if (req.min !== undefined) checks.push(['overall', req.min]);
         for (const [metric, min] of Object.entries(req.metrics ?? {})) {
@@ -193,6 +207,7 @@ function verifyStore(input: DesignContract | object, store: SnapshotStore): Cont
                 const pass = actual >= min;
                 scoreResults.push({ scope: req.scope, metric, width, min, actual, pass });
                 if (!pass) {
+                    failedChecks++;
                     allViolations.push({
                         rule: `score.${metric}`,
                         element: req.scope ?? 'page',
@@ -219,7 +234,7 @@ function verifyStore(input: DesignContract | object, store: SnapshotStore): Cont
             continue;
         }
         const measured = measureCurve(store, spec.selector, spec.prop);
-        const tolerance = spec.tolerance ?? { px: 2 };
+        const { px, percent } = spec.tolerance ?? {};
         const deviations: BaselineResult['deviations'] = [];
 
         for (const [width, expected] of spec.curve) {
@@ -230,12 +245,14 @@ function verifyStore(input: DesignContract | object, store: SnapshotStore): Cont
                 continue;
             }
             const delta = Math.abs(actual - expected);
-            const pxFail = tolerance.px !== undefined && delta > tolerance.px;
-            const pctFail =
-                tolerance.percent !== undefined && expected !== 0 && (delta / Math.abs(expected)) * 100 > tolerance.percent;
+            // An empty tolerance or undefined relative error uses the default 2px.
+            const limit = px ?? (percent === undefined || expected === 0 ? 2 : undefined);
+            const pxFail = limit !== undefined && delta > limit;
+            const pctFail = percent !== undefined && expected !== 0 && (delta / Math.abs(expected)) * 100 > percent;
             if (pxFail || pctFail) deviations.push({ width, expected, actual, delta });
         }
 
+        failedChecks += deviations.length;
         const pass = deviations.length === 0;
         baselineResults.push({ selector: spec.selector, prop: spec.prop, pass, deviations });
         if (!pass) {
@@ -257,21 +274,19 @@ function verifyStore(input: DesignContract | object, store: SnapshotStore): Cont
     // A contract that performed ZERO checks validated nothing — never a
     // silent pass (a store without the rules' targets, or a fully-skipped
     // rule set, must surface loudly).
-    if (totalChecks === 0 && rules.length > 0) {
+    if (totalChecks === 0) {
         allViolations.push({
             rule: 'contract.noChecks',
             element: 'contract',
             detail:
                 'no rule performed any check — nothing was validated. ' +
-                'The measured store contains none of the contract\'s targets ' +
-                '(or every rule was width-scoped out).',
+                'Check selectors and width ranges, add a rule or record the pending baselines.',
             severity: 'error',
             ruleId: 'contract-no-checks',
         });
     }
 
     attachOwnership(allViolations, store.manifest);
-    const failedChecks = new Set(allViolations.map((v) => `${v.ruleId ?? v.rule}|${v.element ?? ''}|${v.width}`)).size;
     return {
         formatVersion: 1,
         contract: { name: parsed.name, version: parsed.version },
@@ -280,7 +295,7 @@ function verifyStore(input: DesignContract | object, store: SnapshotStore): Cont
         pass: allViolations.every((v) => (v.severity ?? 'error') !== 'error'),
         clean: allViolations.every((v) => v.severity === 'info'),
         total: totalChecks,
-        passed: Math.max(0, totalChecks - failedChecks),
+        passed: totalChecks - failedChecks,
         failed: failedChecks,
         rules: ruleResults,
         violations: allViolations,
