@@ -38,6 +38,26 @@ function makeIo(files: Record<string, string> = {}) {
     return { io, out, err, written, writtenBytes, close };
 }
 
+it('uses the requested adaptive budget and emits coverage with the report', async () => {
+    const { io, out } = makeIo();
+    await main(['analyze', 'http://x', '-s', '.card', '-w', '320,640', '--adaptive', '--max-samples', '8', '--no-a11y', '-f', 'json'], io);
+    const report = JSON.parse(out[0]);
+    expect(report.adaptive.budget).toBe(8);
+    expect(report.widths).toHaveLength(8);
+});
+
+it('discovers sampled ranges, compares matching pages and releases each driver', async () => {
+    const { io, out, close } = makeIo();
+    const flags = ['-s', '.card', '-w', '320,640', '-f', 'json'];
+    expect(await main(['discover', 'http://x', ...flags, '--max-samples', '9'], io)).toBe(0);
+    expect(JSON.parse(out[0]).widths).toHaveLength(9);
+    expect(await main(['diff', 'http://x', 'http://y', ...flags, '--tolerance', '0'], io)).toBe(0);
+    expect(JSON.parse(out[1])).toMatchObject({ changes: [], regressions: [], improvements: [] });
+    expect(close).toHaveBeenCalledTimes(3);
+    expect(await main(['diff', 'http://x', 'http://y', '--tolerance', '-1'], io)).toBe(2);
+    expect(await main(['analyze', 'http://x', '--suggest', '-f', 'sarif'], io)).toBe(2);
+});
+
 const CONTRACT = JSON.stringify({
     name: 'home',
     version: 1,

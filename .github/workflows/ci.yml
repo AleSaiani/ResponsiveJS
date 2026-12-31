@@ -59,6 +59,8 @@ jobs:
       - run: pnpm build
       - run: pnpm --filter @responsivejs/design exec playwright install --with-deps chromium
       - run: pnpm test:e2e
+      - name: Runtime gzip, cleanup and style-write budgets
+        run: pnpm bench:runtime
 
   # The runtime suites where engines differ (clamp/calc/@container in the
   # cascade, ResizeObserver delivery) again in Firefox and WebKit.

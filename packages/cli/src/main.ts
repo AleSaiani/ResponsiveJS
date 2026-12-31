@@ -7,6 +7,7 @@ import { parseArgs } from 'node:util';
 import { readFile, writeFile } from 'node:fs/promises';
 import { cliVersion } from './version.js';
 import { resolveDriver, type DriverChoice, type ResolvedDriver } from './drivers.js';
+import { runLayout } from './commands/layout.js';
 import { runAnalyze } from './commands/analyze.js';
 import { runVerify } from './commands/verify.js';
 import { runRecord } from './commands/record.js';
@@ -42,6 +43,8 @@ Usage: rjs <command> [args] [options]
 Commands:
   analyze <url>              Sweep the page and run the oracle
                              (constraints + a11y; --score adds the heuristic)
+  discover <url>             Find sampled layout transitions
+  diff <before> <after>      Compare geometry and validation findings
   audit <url>                One-shot HTML report with screenshots
                              (--crawl same-origin pages, --vs competitor)
   verify <contract> <url>    Execute a design contract against a live page
@@ -54,15 +57,19 @@ Commands:
 Options:
   -d, --driver <name>        auto | playwright | agent-browser     [auto]
   -w, --widths <list>        Comma-separated widths, e.g. 320,768,1280
-  -s, --selectors <list>     Comma-separated selectors (analyze)
+  -s, --selectors <list>     Comma-separated selectors (analyze, discover, diff)
   -f, --format <fmt>         console | json | sarif                [console]
   -o, --out <file>           Write the report (or recorded contract) to a file
       --height <px>          Viewport height                       [900]
       --touch-min <px>       Touch-target minimum (analyze)        [24 = WCAG AA; 44/48 = platform]
       --scroll               Scroll-sweep below-the-fold content
       --no-a11y              Skip axe (analyze)
+      --suggest              Test temporary CSS candidates (analyze)
+      --tolerance <px>       Ignore geometry changes up to this delta (diff, default 2)
+      --adaptive             Refine layout transitions and wide gaps (analyze, discover)
+      --max-samples <n>      Adaptive total width budget (default 32, maximum 1024)
       --score                Also compute the aesthetic score (analyze; heuristic, off by default)
-      --strict               Fail on warnings too (analyze, verify, audit)
+      --strict               Fail on warnings too, or on any diff change
       --headed               Show the browser window (playwright)
       --vs <url>             Audit a second site side by side (audit)
       --crawl                Follow same-origin links (audit)
@@ -87,6 +94,10 @@ const OPTIONS = {
     'touch-min': { type: 'string' },
     scroll: { type: 'boolean', default: false },
     'no-a11y': { type: 'boolean', default: false },
+    suggest: { type: 'boolean', default: false },
+    tolerance: { type: 'string' },
+    adaptive: { type: 'boolean', default: false },
+    'max-samples': { type: 'string' },
     score: { type: 'boolean', default: false },
     strict: { type: 'boolean', default: false },
     headed: { type: 'boolean', default: false },
@@ -111,6 +122,9 @@ export interface SharedOptions {
     a11y: boolean;
     /** The aesthetic score is a heuristic: opt-in, never mixed into a pass by default. */
     score: boolean;
+    suggest?: boolean;
+    tolerance?: number;
+    adaptive?: boolean | number;
     strict: boolean;
     headed: boolean;
     vs?: string;
@@ -149,7 +163,16 @@ export async function main(argv: string[], io: CliIo = defaultIo()): Promise<num
 
     const [command, ...args] = positionals;
     try {
+        if (shared.adaptive && !['analyze', 'discover'].includes(command)) throw new Error('Adaptive sampling requires analyze or discover');
+        if (shared.suggest && (command !== 'analyze' || shared.format === 'sarif')) throw new Error('--suggest requires analyze with console or json output');
+        if (shared.tolerance !== undefined && (command !== 'diff' || !Number.isFinite(shared.tolerance) || shared.tolerance < 0)) {
+            throw new Error('--tolerance requires diff and a nonnegative pixel value');
+        }
         switch (command) {
+            case 'discover':
+            case 'diff':
+                requireArgs(args, command === 'diff' ? 2 : 1, command === 'diff' ? 'rjs diff <before> <after>' : 'rjs discover <url>');
+                return await runLayout(args[0], command === 'diff' ? args[1] : undefined, shared, io);
             case 'analyze': {
                 requireArgs(args, 1, 'rjs analyze <url>');
                 return await runAnalyze(args[0], shared, io);
@@ -175,7 +198,7 @@ export async function main(argv: string[], io: CliIo = defaultIo()): Promise<num
             case 'doctor':
                 return await runDoctor(io);
             default:
-                io.stderr(`r$ ✗ unknown command '${command}'. Commands: analyze, audit, verify, record, init, snippet, doctor.`);
+                io.stderr(`r$ ✗ unknown command '${command}'. Commands: analyze, discover, diff, audit, verify, record, init, snippet, doctor.`);
                 return 2;
         }
     } catch (e) {
@@ -212,6 +235,9 @@ function normalizeOptions(values: Record<string, unknown>): SharedOptions {
         touchMin: values['touch-min'] ? parseNumber(values['touch-min'] as string, 'touch-min') : undefined,
         scroll: values.scroll as boolean,
         a11y: !(values['no-a11y'] as boolean),
+        suggest: values.suggest as boolean,
+        tolerance: values.tolerance === undefined ? undefined : Number(values.tolerance),
+        adaptive: values['max-samples'] !== undefined ? parseNumber(values['max-samples'] as string, 'max-samples') : values.adaptive as boolean,
         score: values.score as boolean,
         strict: values.strict as boolean,
         headed: values.headed as boolean,

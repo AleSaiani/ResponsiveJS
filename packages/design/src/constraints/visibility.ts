@@ -5,7 +5,7 @@ import * as rectMath from '@responsivejs/core/rect';
 import type { AssertContext } from './context.js';
 
 /** Why a measured element is not seen at this width, or null when it is. */
-function unseenBecause(el: ElementSnapshot, viewportWidth: number): string | null {
+export function unseenBecause(el: ElementSnapshot, viewportWidth: number): string | null {
     if (el.computed.display === 'none') return 'display=none';
     if (el.computed.visibility === 'hidden') return 'visibility=hidden';
     if (el.rect.area <= 0) return `zero area (${Math.round(el.rect.width)}×${Math.round(el.rect.height)})`;

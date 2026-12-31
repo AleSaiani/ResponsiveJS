@@ -8,7 +8,9 @@ Exact shapes and decision rules for driving r$ programmatically. Human-oriented 
 ```
 rjs analyze <url>  [-d auto|playwright|agent-browser] [-w 320,768,1280] [-s "main,.card"]
                    [-f console|json|sarif] [-o file] [--no-a11y] [--strict] [--scroll]
-                   [--touch-min 24] [--height 900] [--score]
+                   [--touch-min 24] [--height 900] [--score] [--adaptive] [--max-samples 32] [--suggest]
+rjs discover <url> [-s ".grid"] [-w 320,1280] [--max-samples 32] [-f json]
+rjs diff <before> <after> [-s ".grid"] [-w 320,768,1280] [--tolerance 2] [--strict] [-f json]
 rjs verify  <contract.json> <url>  [same driver/format/out flags] [--strict]
 rjs record  <contract.json> <url>  [-o other.json]
 rjs init    <url>  [-o contract.json]   # generate a contract FROM the page (+ its constructs, if any)
@@ -21,6 +23,43 @@ Exit codes — gate on these: `0` pass · `1` violations · `2` usage/run error 
 driver, invalid contract, a page that answered an HTTP error). `--strict` gates on `clean`
 instead of `pass`: analyze and audit then exit 1 on warnings and info, verify on warnings.
 
+### Layout tools
+
+For a local stdio server see the [MCP package](../../packages/mcp/README.md).
+
+- `discover` uses adaptive sampling. Each element has a selector, a zero-based match index
+  and observed `ranges` with `from`, `to` and `state`. States include absent, hidden and
+  computed display. Grid and flex column estimates count direct child boxes aligned at the
+  top of the first row. Gaps between ranges bound a transition. A single-pixel gap localizes
+  it to the next integer width. Missing explicit selectors fail the command.
+- `diff` pairs equal selectors by DOM order at matching widths. Stable unique selectors
+  give the best results. The default gate fails on new or worsened errors from overflow,
+  contrast, touch targets and missing targets. The pixel tolerance applies to x, y, width
+  and height changes. State changes are always reported. Strict mode also fails on geometry
+  or state changes and warning regressions. Use console or JSON for both commands.
+- `analyze --suggest` keeps the original pass and exit code. The optional `trials` list
+  contains up to eight independent stylesheet experiments on the loaded page. Each trial
+  includes `selector`, `styles`, `verified`, violation counts `before` and `after`,
+  `resolved`, `introduced` and `lostVisibility`. Verification requires a resolved finding,
+  no new or worsened findings, no measured visibility loss, no decline in total checks
+  and unchanged accessibility coverage mode. Rejected trials are included. Use deterministic
+  pages and review unmeasured side effects before editing source. No source changes are made.
+
+### Adaptive sampling
+
+`rjs analyze https://example.com -w 320,768,1280 --adaptive --max-samples 40 -f json`
+starts with the listed widths. Without `-w` it uses the usual defaults. Either adaptive flag
+enables sampling. The budget counts all distinct widths, including seeds (default 32, maximum
+1024). Supply at least two distinct positive whole pixels. The sweep alternates between
+bisecting detected layout transitions and the largest unsampled interval. It stops early at
+pixel resolution. Use `analyze({ source, selectors, adaptive: 40 })` for the same behavior in JS.
+
+JSON includes optional `adaptive: { budget, maxGap, transitions }`. Each transition is a
+pair of adjacent measured widths with different overflow, element counts, visibility, display
+or a geometry jump. A transition can be intentional. The largest spacing between samples
+is `maxGap` in px. Short-lived defects can fall between samples. Only measured widths
+contribute to the verdict. Adaptive requests resize out of order, so use deterministic pages.
+
 ## UnifiedReport (analyze -f json)
 
 ```jsonc
@@ -31,6 +70,8 @@ instead of `pass`: analyze and audit then exit 1 on warnings and info, verify on
     "total": 46, "passed": 39, "failed": 7,   // failed counts CHECKS (can be < violations.length;
                                               // one check may carry several violations). Never negative.
     "widths": [320, 1280],
+    "trials": [],          // --suggest only, see below
+    "adaptive": { "budget": 2, "maxGap": 960, "transitions": [] }, // only for adaptive runs
     "axis": "viewport",     // what the widths measure: "viewport" | "container" (a component harness)
     "url": "https://example.com",   // the page swept (absent when analyzing a ready-made store)
     "sources": { "measurement": "playwright", // the driver that measured: playwright | agent-browser |
@@ -179,6 +220,13 @@ exist but that checked nothing at the measured widths (e.g. `breakpointSafe` wit
 width around its breakpoint): its `detail` says "checked nothing". A run that performed ZERO checks
 never passes: `contract.noChecks`. Treat both as "my targets don't exist on this page" (often a
 selector typo), never as success.
+
+For contract reports, `passed + failed === total`. Missing targets and zero-check diagnostics
+can fail the gate without adding a measured check. Gate on `pass` or `clean`. A pending
+baseline can coexist with other checks, but on its own it leaves the run empty. A missing
+score scope across its entire sampled range produces `contract.noTargets`. Baseline tolerance
+defaults to 2px for an empty object or a percentage against zero. An explicit pixel limit
+takes precedence at zero. Elsewhere both limits apply if given.
 
 ## Formats and versions
 

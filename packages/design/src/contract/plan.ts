@@ -54,7 +54,10 @@ function deriveWidths(parsed: DesignContract, rules: ContractRule[]): number[] {
         const step = vp.step ?? 50;
         if (!(step > 0)) throw new Error(`r$: sweep step must be > 0, got ${step}`);
         widths = [];
-        for (let w = vp.from; w <= vp.to; w += step) widths.push(w);
+        for (let w = vp.from; w <= vp.to; w += step) {
+            if (w + step === w) throw new Error('r$: sweep step too small to advance the width');
+            widths.push(w);
+        }
     } else widths = [...DEFAULT_WIDTHS];
 
     // breakpointSafe needs bp±1 samples to be meaningful.
@@ -89,6 +92,8 @@ export function contractSweepPlan(input: DesignContract | object): ContractSweep
 }
 
 export interface ContractSweepOptions {
+    /** Prepare interactive state after each resize. */
+    beforeMeasure?: (width: number) => Promise<void>;
     /** Navigate here first. Omit for a page that is already loaded. */
     url?: string;
     /** Override the contract's widths. */
@@ -112,7 +117,7 @@ export async function sweepContract(
     const height = opts.height ?? plan.height;
 
     if (!plan.harness) {
-        return sweepSource(source, { url: opts.url, selectors: plan.selectors, widths, height });
+        return sweepSource(source, { beforeMeasure: opts.beforeMeasure, url: opts.url, selectors: plan.selectors, widths, height });
     }
 
     if (!source.evaluate) {
@@ -127,7 +132,7 @@ export async function sweepContract(
 
     let store: SnapshotStore;
     try {
-        store = await sweepSource(harness, { selectors: plan.selectors, widths });
+        store = await sweepSource(harness, { beforeMeasure: opts.beforeMeasure, selectors: plan.selectors, widths });
     } catch (sweepError) {
         // give the harness its size back without hiding why the sweep failed
         try {

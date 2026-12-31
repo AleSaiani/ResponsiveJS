@@ -132,7 +132,7 @@ function responsiveBase(
  * remain available for tree-shaking-sensitive code; they are the same
  * functions.
  */
-export const r$: ResponsiveFn = Object.assign(responsiveBase as ResponsiveFn, {
+export const r$: ResponsiveFn = /* @__PURE__ */ Object.assign(responsiveBase as ResponsiveFn, {
     fluid,
     custom,
     combine,

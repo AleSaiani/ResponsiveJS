@@ -9,6 +9,41 @@ measuring works, and worked examples that grow from five lines to contracts in C
 npm i -D @responsivejs/design @playwright/test   # Playwright is the default driver
 ```
 
+## Verify themes, locales and interactive states
+
+Use a fresh Playwright context for each named scenario. The same v1 contract can be reused
+or overridden per scenario. The optional preparation function runs after each resize,
+including harness resizes. Wait for any animations inside the function and make it safe to
+repeat on the same page.
+
+```ts
+import { chromium } from '@playwright/test';
+import { contract, verifyScenarios } from '@responsivejs/design';
+
+const browser = await chromium.launch();
+try {
+    const spec = contract('navigation').assert('visible', { selector: 'nav' }).build();
+    const result = await verifyScenarios(browser, 'https://example.com', spec, [
+        { name: 'light', context: { colorScheme: 'light', locale: 'en-US' } },
+        {
+            name: 'dark compact hover',
+            context: { colorScheme: 'dark', locale: 'it-IT', reducedMotion: 'reduce' },
+            prepare: async (page) => {
+                await page.evaluate(() => { document.documentElement.dataset.density = 'compact' });
+                await page.locator('nav').hover();
+            },
+        },
+    ]);
+    if (!result.pass) console.error(result.results);
+} finally {
+    await browser.close();
+}
+```
+
+The example assumes the page styles support the density attribute and a visible nav.
+Each result has a name and a standard contract report. The aggregate passes only when
+every scenario passes. Setup or navigation errors reject the run and close the context.
+
 ## The mental model
 
 The runtime *writes* `value = f(width)`; the design package *reads it back and judges it*.

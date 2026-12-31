@@ -57,6 +57,22 @@ analyzeStore(store, opts?): UnifiedReport          // sync, pure — also on /br
 object or `(assert) => void` escape hatch); `designSystem`; `score` (`{ subtree? } | false`);
 `a11y` (`A11yOptions | false`).
 
+Live sweeps accept `adaptive: true` (32 widths) or a total sample budget up to 1024.
+The optional `report.adaptive` contains the budget, largest spacing in pixels (`maxGap`)
+and detected transition pairs. See [sampling details](../agents/validation-reference.md#adaptive-sampling).
+
+`verifyScenarios(browser, url, contract, scenarios)` runs a v1 contract in isolated Playwright
+contexts. Each `ContractScenario` requires a unique name and accepts context options,
+a contract override and an async `prepare(page, width)` callback. The result includes
+`pass`, `clean` and an ordered array of `{ name, report }` in `results`.
+See [scenario examples](../guides/validation.md#verify-themes-locales-and-interactive-states).
+
+Use `discoverBreakpoints(store)` for sampled display ranges and `inspectLayout(store, selector)`
+for geometry and font sizes. `compareLayouts(before, after, tolerance = 2, requireEverySelector = false)`
+compares matching stores. `suggestFixes(analyzeOptions, candidate?)` needs a live source
+with evaluation and accepts a single optional `{ selector, styles }` override.
+See [layout tool semantics](../agents/validation-reference.md#layout-tools).
+
 Default constraint set (low false-positive): `noOverflow` + `contrastRatio AA` + `touchTarget`
 on every analyzed selector. `ConstraintsConfig` toggles each and adds `textReadable`,
 `focusVisible`, or anything via `custom(assert)`.
