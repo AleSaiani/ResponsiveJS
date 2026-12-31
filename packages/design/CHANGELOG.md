@@ -1,5 +1,23 @@
 # @responsivejs/design
 
+## 1.1.0
+
+### Minor Changes
+
+- [#53](https://github.com/AleSaiani/ResponsiveJS/pull/53) [`9e477da`](https://github.com/AleSaiani/ResponsiveJS/commit/9e477da7525df0f9c280b13e1ac268e72a5acfc0) Thanks [@AleSaiani](https://github.com/AleSaiani)! - Analyze can refine sampled widths with `--adaptive` and `--max-samples`. The design package
+  adds `verifyScenarios` for isolated Playwright runs.
+  
+  Contract verification now fails empty runs and missing score scopes. Diagnostics no longer
+  inflate failed check counts. Empty baseline tolerances and percentage-only comparisons
+  against zero use the default 2px limit.
+  
+  Scopes release all handles even after cleanup errors. Bundlers can drop the callable
+  namespace when consumers import individual runtime functions.
+
+- [#53](https://github.com/AleSaiani/ResponsiveJS/pull/53) [`9e477da`](https://github.com/AleSaiani/ResponsiveJS/commit/9e477da7525df0f9c280b13e1ac268e72a5acfc0) Thanks [@AleSaiani](https://github.com/AleSaiani)! - Discover sampled layout transitions, compare releases at matching widths and trial
+  temporary CSS with `rjs discover`, `rjs diff` and `rjs analyze --suggest`.
+  The new stdio MCP server exposes seven tools for measurement and validation.
+
 ## 1.0.0
 
 ### Patch Changes
