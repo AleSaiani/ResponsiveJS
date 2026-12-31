@@ -95,11 +95,29 @@ block past the viewport — twice, in two different components.
 
 None of those are visible in a screenshot review. All of them are one exit code away.
 
+## Find layout changes and try fixes
+
+These commands are in the current source tree. Run `pnpm install` and `pnpm build` first,
+then use the built CLI with a running site and a [browser driver](docs/api/cli.md#drivers).
+
+```bash
+node packages/cli/dist/bin.js discover http://localhost:3000 -s ".grid" --max-samples 40
+node packages/cli/dist/bin.js diff http://localhost:3000 http://localhost:4173 -s "h1" --tolerance 2
+node packages/cli/dist/bin.js analyze http://localhost:3000 --adaptive --suggest -f json
+```
+
+`discover` estimates where layout states change. `diff` reports geometry changes and
+fails on new or worsened errors. Add `--strict` to gate on geometry changes too.
+`--suggest` tests temporary CSS, removes it and keeps the original exit code.
+Check [sampling limits and trial results](docs/agents/validation-reference.md#layout-tools)
+before applying a change.
+
 ## Packages
 
 | Package | What it is |
 | --- | --- |
-| [`@responsivejs/cli`](packages/cli) | The `rjs` command: `analyze` · `audit` · `init` · `record` · `verify` · `doctor`. Start here. |
+| [`@responsivejs/cli`](packages/cli) | Start here for `analyze`, `discover`, `diff`, `audit`, `init`, `record`, `verify`, `snippet` and `doctor`. |
+| [`@responsivejs/mcp`](packages/mcp) | Seven tools for MCP clients over stdio. Requires Chromium and explicit allowed origins. |
 | [`@responsivejs/runtime`](packages/runtime) | Authoring: `value = f(width)`, viewport and container, CSS-first. ~17 kB gzip standalone. |
 | [`@responsivejs/design`](packages/design) | The oracle: constraints, WCAG checks, provenance, reports with fixes. Driver-pluggable. |
 | [`@responsivejs/contract`](packages/contract) | The contract DSL: declarative, serializable, JSON-Schema'd. |
@@ -107,8 +125,8 @@ None of those are visible in a screenshot review. All of them are one exit code 
 | [`@responsivejs/react`](packages/react) · [`/vue`](packages/vue) · [`/angular`](packages/angular) | Lifecycle bindings. The declaration is identical in all three. |
 | [`devtool`](packages/devtool) | **Experimental.** Chrome extension: width sweep, per-property `f(width)` inspector, element picker, contract recorder. Loaded unpacked, not on npm. |
 
-ESM-only · zero runtime dependencies · Node ≥ 22.12 · Playwright and axe-core are optional peers
-of `design`.
+ESM-only · Node ≥ 22.12. Playwright and axe-core are optional peers of `design`.
+The MCP server uses Playwright directly.
 
 ## Stability
 
@@ -148,9 +166,13 @@ and the verdict only moves when you upgrade on purpose.
 
 ## For AI agents
 
-Reports are machine-readable by design: `{ violations, fixes, provenance }`, SARIF for
-code-scanning, exit codes for loops. A violation on an element a construct owns names **which
-construct and at which line** — so the fix goes to the declaration, not to the cascade.
+For MCP clients, follow the [server setup guide](packages/mcp/README.md).
+Set `RJS_MCP_ORIGINS` to the trusted page and asset origins. The server rejects all
+tool URLs until you configure it.
+
+Use `pass` or `clean` to gate on the JSON report. Inspect `violations` for findings,
+`fixes` for exact CSS suggestions and `trials` for the results of `--suggest`.
+When provenance is available, a violation can identify the owning construct and its source.
 
 The docs site publishes source markdown rather than HTML to scrape:
 [`llms.txt`](https://responsivejs.com/llms.txt) as the index,
@@ -174,8 +196,8 @@ contracts; the `rjs` CLI; React / Vue / Angular bindings; the DevTools extension
 - **The library talks while you code** — an oscillation detector for the measure-what-you-restyle
   trap, an in-page dev overlay, and `rjs dev` watching your dev server and printing only the
   delta since your last save.
-- **It fixes instead of only reporting** — `rjs fix` for the `exact` fixes, with contrast solved
-  mathematically rather than suggested.
+- **Source edits** — a future `rjs fix` could write approved changes to source.
+  Today `analyze --suggest` tests CSS in the browser only.
 
 ## Contributing
 

@@ -60,9 +60,7 @@ driver `auto` will pick. Exit `0` = at least one driver usable, `1` = none.
 
 ## `audit` — the report you hand to someone
 
-`rjs discover <url>             find observed layout transitions
-rjs diff <before> <after>      compare geometry and constraint violations
-rjs audit <url>` is analyze packaged as a deliverable: full oracle + per-width screenshots,
+`rjs audit <url>` packages analysis and per-width screenshots for sharing,
 rendered into one **self-contained HTML file** (`rjs-audit.html` by default) — images
 embedded, violation rectangles drawn as overlays from the *measured* rects, apply-verbatim
 fixes tabled, provenance owners named. Nothing to install for the reader.

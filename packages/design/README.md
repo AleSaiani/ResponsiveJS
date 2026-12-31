@@ -67,7 +67,7 @@ const report = await analyze({
     widths: [320, 768, 1280],
 });
 report.pass; // no error-severity violations
-report.fixes; // flattened {selector, property, value, reason} — agent-loop native
+report.fixes; // exact CSS suggestions deduplicated by selector and property
 ```
 
 `pass` fails only on `error` severity; `clean` demands zero violations of any kind. Axe rules are
@@ -79,6 +79,26 @@ moderate → warning, minor → info). `formatSARIF(report)` emits SARIF 2.1.0 f
 silently skipped (`sources.a11y: 'unavailable'`); explicitly configured + missing → throws;
 store-only input or `a11y: false` → skipped. `color-contrast` is always delegated to the
 deterministic `contrastRatio` constraint (axe false-positives on gradients/translucency).
+
+## Compare layouts and test changes
+
+Pass `adaptive: true` to `analyze` for a budget of 32 widths or set a numeric budget.
+For comparisons, sweep both pages at the same fixed widths, height and selectors.
+
+```typescript
+import { compareLayouts, discoverBreakpoints, sweepSource } from '@responsivejs/design';
+
+// Both sources implement MeasurementSource and point at preloaded pages.
+const sweep = { selectors: ['.grid'], widths: [320, 768, 1280] };
+const before = await sweepSource(beforeSource, sweep);
+const after = await sweepSource(afterSource, sweep);
+const diff = compareLayouts(before, after, 2);
+const ranges = discoverBreakpoints(after);
+```
+
+Use `suggestFixes` with a live source to test temporary CSS and inspect `report.trials`.
+For themes, locales or interaction states, `verifyScenarios` runs each scenario in
+an isolated Playwright context and returns individual reports and an aggregate verdict.
 
 ## MeasurementSource: bring your own driver
 
