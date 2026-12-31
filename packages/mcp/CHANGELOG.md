@@ -1,5 +1,11 @@
 # @responsivejs/mcp
 
+## 1.0.1
+
+### Patch Changes
+
+- [#57](https://github.com/AleSaiani/ResponsiveJS/pull/57) [`6b89a87`](https://github.com/AleSaiani/ResponsiveJS/commit/6b89a87a2198a53c6565b4c8bbb4fa0d255767ef) Thanks [@AleSaiani](https://github.com/AleSaiani)! - Include the GitHub repository URL and package directory in the MCP package metadata for npm trusted publishing.
+
 ## 1.0.0
 
 ### Minor Changes
