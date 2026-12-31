@@ -18,7 +18,7 @@
     },
     "dependencies": {
         "@modelcontextprotocol/sdk": "^1.32.3",
-        "@playwright/test": "^1.65.1",
+        "@playwright/test": "^1.66.1",
         "@responsivejs/design": "workspace:^",
         "zod": "^4.6.7"
     },
