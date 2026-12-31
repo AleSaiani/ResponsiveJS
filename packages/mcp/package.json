@@ -1,6 +1,6 @@
 {
     "name": "@responsivejs/mcp",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "type": "module",
     "description": "ResponsiveJS measurement tools for MCP clients over stdio",
     "license": "MPL-2.0",
