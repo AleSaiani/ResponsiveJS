@@ -19,7 +19,23 @@ where an honest one exists — a structured `fix`:
 { "selector": ".cta", "property": "min-height", "value": "24px", "reason": "touch target minimum" }
 ```
 
-`UnifiedReport.fixes` is the flattened list. Apply, re-measure, converge.
+`UnifiedReport.fixes` includes only exact suggestions, deduplicated by selector and
+property. Inspect individual violations for heuristic suggestions and runtime patches.
+
+## Use an MCP client
+
+Follow the [server setup guide](../../packages/mcp/README.md) to start the stdio server.
+Allow trusted page and asset origins with `RJS_MCP_ORIGINS`. An empty list blocks all URLs.
+
+1. Run `analyze_page` and inspect the failing widths with `inspect_element`.
+2. Use `discover_breakpoints` to narrow down transitions between samples.
+3. Use `suggest_fix` for generated candidates or `validate_fix` for one CSS proposal.
+   Review `resolved`, `introduced` and `lostVisibility` before editing the application.
+4. After the edit, run `compare_layouts` against the baseline URL and `verify_contract`
+   with the inline contract. Gate on the verdict in the returned JSON.
+
+Trials leave source files untouched. See the [layout tools reference](../agents/validation-reference.md#layout-tools)
+for the verification criteria and sampling limits.
 
 ## Driving from CDP (agent-browser, remote Chrome)
 

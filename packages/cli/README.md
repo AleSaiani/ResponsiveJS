@@ -11,6 +11,8 @@ The binary is **`rjs`**. Exit codes: `0` pass, `1` violations, `2` usage/run err
 
 ```
 rjs analyze <url>              sweep + oracle (constraints + a11y; --score adds the heuristic)
+rjs discover <url>             find sampled layout transitions
+rjs diff <before> <after>      compare geometry and constraint violations
 rjs audit <url>                one-shot self-contained HTML report with screenshots
                                (--crawl same-origin pages, --vs competitor)
 rjs verify <contract> <url>    execute a design contract against a live page
@@ -20,7 +22,19 @@ rjs snippet                    emit the injectable browser bundle (--bookmarklet
 rjs doctor                     check drivers and environment readiness
 ```
 
-Output formats: branded console report, `--format json`, `--format sarif` (code scanning).
+Use console or JSON output for discovery, comparisons and CSS trials.
+Regular analysis and contract verification also support SARIF.
+
+```bash
+rjs discover http://localhost:3000 -s ".grid" --max-samples 40
+rjs diff http://localhost:3000 http://localhost:4173 -s "h1" --strict --tolerance 2
+rjs analyze http://localhost:3000 --adaptive --suggest -f json
+```
+
+Discovery reports observed ranges. Breakpoints can fall between samples.
+Diff pairs selector matches in DOM order. Use stable selectors and add `--strict`
+to fail on state changes or geometry changes beyond the pixel tolerance.
+CSS trials preserve the original exit code and remove each temporary stylesheet.
 
 ## Drivers
 

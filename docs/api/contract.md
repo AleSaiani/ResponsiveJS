@@ -137,7 +137,10 @@ Semantics:
 - **Scores** — thresholds check the average, or every in-range width when `when` is set;
   failures surface both as `ScoreCheckResult` and as synthetic `score.<metric>` violations.
 - **Baselines** — recorded curves compared at their exact widths against `{ px?, percent? }`
-  tolerance (default 2px); unrecorded baselines report `unrecorded` without failing.
+  tolerance. Both limits apply when supplied. An empty tolerance defaults to 2px.
+  At a recorded value of zero, the pixel limit applies and defaults to 2px.
+  An unrecorded baseline contributes no checks. A contract containing only pending
+  baselines fails with `contract.noChecks`.
 - **Page overload** — selectors and widths are derived from the contract itself (union of all
   selector args + DS selectors + score scopes + baseline selectors; `bp±1` added for
   `breakpointSafe` rules).
@@ -146,7 +149,8 @@ Semantics:
 
 `ContractReport`: `{ contract, pass, clean, total, passed, failed, rules: RuleResult[], violations:
 ContractViolation[], score?, baselines? }` — the flat `violations` list is the single agent
-surface.
+surface. Missing targets and zero-check diagnostics can fail the contract even when
+`failed` is zero. Use `pass` or `clean` for the verdict. The counts cover executed checks.
 
 ## The agent loop
 

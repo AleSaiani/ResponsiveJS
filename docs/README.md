@@ -24,6 +24,8 @@ One page per question — start from what you're trying to do.
 
 **For AI agents** (compact, exact I/O — different documents on purpose):
 
+- [MCP server](../packages/mcp/README.md) — stdio setup, trusted origins and tool inputs
+- [Layout tools](agents/validation-reference.md#layout-tools) — discovery, comparison and CSS trials
 - [Validation reference](agents/validation-reference.md) — commands, exit codes, report JSON
   shapes, the 27 constraints, contract skeleton, the fix loop
 - [Authoring reference](agents/authoring-reference.md) — invariants, signatures, construct
